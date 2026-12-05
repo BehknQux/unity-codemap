@@ -1,0 +1,19 @@
+# Runs this action on the small example project and checks that a map comes out.
+name: Test
+on: [push, pull_request]
+jobs:
+  map:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./
+        with:
+          source: example/Assets/Scripts
+          all-branches: "false"
+          deploy: "false"
+      - name: Check the map
+        run: |
+          test -f _site/index.html
+          python3 -c "import json; d=json.load(open('_site/codemap.json')); n=len(d['types']); print(n, 'types'); assert n == 4"

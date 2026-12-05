@@ -1,0 +1,1303 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Code map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/fill/style.css">
+<style>
+:root {
+  --text: #f6f0fb; --muted: #c9b8db; --line: rgba(255, 255, 255, .13); --panel: rgba(24, 8, 40, .58);
+  --accent: #ff4fa3; --link: #ffb3dd; --ink: #24102f;
+  --g-ai: #ff4fa3; --g-actions: #ff9a3d; --g-game: #1fbfb8; --g-telemetry: #a78bfa; --g-watch: #5aa2f8; --g-editor: #e8a21c;
+  --cond: "Barlow Condensed", Barlow, system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.5 Barlow, system-ui, sans-serif; color: var(--text); min-height: 100vh;
+  background:
+    radial-gradient(1100px 650px at 90% -10%, rgba(255, 79, 163, .38), transparent 60%),
+    radial-gradient(900px 600px at -5% 110%, rgba(167, 139, 250, .28), transparent 60%),
+    linear-gradient(135deg, #12061d, #2b0a3d 50%, #4b1052) fixed; }
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; }
+header { display: flex; align-items: center; gap: 12px; padding: 10px 18px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+header h1 { margin: 0 8px 0 0; font: 700 24px var(--cond); text-transform: uppercase; letter-spacing: .08em; display: flex; align-items: center; gap: 10px; }
+.tab { font: 600 12px var(--cond); text-transform: uppercase; letter-spacing: .08em; padding: 2px 8px; border: 1px solid rgba(255, 255, 255, .35);
+  border-radius: 3px; background: rgba(255, 255, 255, .08); color: var(--text); }
+.tab a { color: inherit; }
+select.tab { cursor: pointer; }
+select.tab option { background: #2b0a3d; color: var(--text); text-transform: none; }
+main { display: grid; grid-template-columns: var(--lw, 290px) 8px 1fr 8px var(--rw, 440px); gap: 2px; padding: 12px; height: calc(100vh - 58px); }
+aside, #detail { overflow-y: auto; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; backdrop-filter: blur(8px); }
+#graphWrap { position: relative; min-width: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: rgba(10, 3, 20, .35); }
+#graph { position: absolute; inset: 0; }
+.mapBtns { position: absolute; right: 12px; top: 12px; display: flex; gap: 8px; z-index: 5; }
+button, input[type=search] { font: inherit; color: var(--text); background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .28); border-radius: 4px; padding: 6px 12px; }
+button { cursor: pointer; font: 600 14px var(--cond); text-transform: uppercase; letter-spacing: .06em; display: inline-flex; align-items: center; gap: 6px; }
+button:hover { background: #fff; color: var(--ink); }
+input[type=search] { width: 100%; margin-bottom: 8px; }
+input[type=search]::placeholder { color: var(--muted); }
+input[type=search]:focus { outline: none; border-color: #fff; }
+h2 { font: 700 15px var(--cond); text-transform: uppercase; letter-spacing: .08em; color: #fff; margin: 18px 0 6px; padding-bottom: 5px;
+  border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px; }
+/* Icon tiles: filled glyph on a pastel rounded square with a dark rim. */
+.tile { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; border: 2px solid #1d0d2b;
+  background: color-mix(in srgb, var(--c, #c9b8db) 50%, #f1ecf5); color: #1d0d2b; font-size: 15px; flex: none; }
+.tile.sm { width: 20px; height: 20px; font-size: 12px; border-radius: 5px; }
+.tile.lg { width: 34px; height: 34px; font-size: 21px; border-radius: 8px; }
+.groupHead { display: flex; align-items: center; gap: 8px; font: 700 15px var(--cond); text-transform: uppercase; letter-spacing: .08em; margin: 14px 0 4px; color: #fff; }
+.typeLink { display: block; padding: 6px 10px; color: var(--text); border-bottom: 1px solid var(--line); border-left: 3px solid var(--c); font-weight: 600; }
+.typeLink:hover { background: rgba(255, 255, 255, .08); color: inherit; text-decoration: none; }
+.typeLink.active { background: #fff; color: var(--ink); }
+.typeLink small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.typeLink.active small { color: #6d4c82; }
+.empty { color: var(--muted); padding: 24px 6px; font-size: 16px; display: flex; gap: 10px; align-items: flex-start; }
+#legend { position: absolute; left: 12px; bottom: 12px; max-width: 350px; background: rgba(24, 8, 40, .9); border: 1px solid var(--line); border-radius: 8px;
+  padding: 8px 12px; font-size: 13px; color: var(--muted); }
+#legend summary { font: 700 15px var(--cond); text-transform: uppercase; letter-spacing: .08em; color: #fff; cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; }
+#legend summary::-webkit-details-marker { display: none; }
+.lrow { display: flex; align-items: center; gap: 8px; padding: 8px 0 2px; border-top: 1px solid var(--line); margin-top: 6px; color: #fff; font-weight: 600; }
+.lrow .state { margin-left: auto; font: 600 12px var(--cond); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.help { line-height: 1.35; margin-bottom: 2px; }
+/* On/off switch like a settings menu. */
+input.sw { appearance: none; width: 34px; height: 18px; border-radius: 9px; background: rgba(255, 255, 255, .25); position: relative; cursor: pointer; flex: none; margin: 0; }
+input.sw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: left .15s; }
+input.sw:checked { background: var(--accent); }
+input.sw:checked::after { left: 18px; }
+.badge { display: inline-flex; align-items: center; gap: 5px; font: 600 13px var(--cond); text-transform: uppercase; letter-spacing: .04em; padding: 2px 8px 2px 3px;
+  border-radius: 4px; background: rgba(255, 255, 255, .1); color: var(--text); margin: 0 4px 4px 0; vertical-align: middle; }
+.badge.plain { padding-left: 8px; color: var(--muted); }
+#detail h3 { margin: 2px 0 6px; font: 700 32px/1.1 var(--cond); letter-spacing: .02em; color: #fff; }
+.summary { margin: 8px 0; }
+.nosummary { color: var(--muted); font-style: italic; }
+.member { border-bottom: 1px solid var(--line); padding: 9px 0; }
+code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
+.member code, .where code { font-size: 13px; word-break: break-word; background: rgba(255, 255, 255, .08); color: #ffd1ea; padding: 1px 6px; border-radius: 4px; }
+.member .summary { margin: 4px 0; font-size: 14px; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
+.chip { font: 600 13px Barlow, sans-serif; padding: 2px 9px; border: 0; border-radius: 4px; cursor: pointer; background: var(--c); color: #fff; text-transform: none; letter-spacing: 0; }
+.chip:hover { background: #fff; color: var(--ink); }
+.verb { color: var(--accent); font-weight: 700; }
+.sentence { font-size: 17px; line-height: 2.1; }
+.sentence .chip { font-size: 15px; }
+.pairBox { border-bottom: 1px solid var(--line); padding: 10px 0; }
+.where { font-size: 13px; color: var(--muted); margin-top: 4px; }
+.rel { font-size: 14px; color: var(--muted); margin-top: 6px; }
+button.tab { cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+button.tab:hover { background: #fff; color: var(--ink); }
+.newTag { display: inline-block; font: 700 11px var(--cond); letter-spacing: .1em; padding: 1px 6px; border-radius: 3px; background: #ffd23f; color: #24102f; margin-left: 6px; vertical-align: 2px; }
+.warnDot { display: inline-block; margin-left: 6px; color: #ff9a3d; font-size: 13px; vertical-align: -1px; }
+.issueRow { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+a.btn { display: inline-flex; align-items: center; gap: 6px; font: 600 14px var(--cond); text-transform: uppercase; letter-spacing: .06em;
+  color: var(--text); background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .28); border-radius: 4px; padding: 6px 12px; }
+a.btn:hover { background: #fff; color: var(--ink); text-decoration: none; }
+.mini { padding: 3px 7px !important; font-size: 13px; }
+.tourBar, .memberActions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
+.memberActions { margin: 4px 0 0; }
+.taskForm textarea { width: 100%; font: inherit; color: var(--text); background: rgba(0, 0, 0, .25); border: 1px solid rgba(255, 255, 255, .28); border-radius: 4px; padding: 8px; resize: vertical; }
+.taskForm textarea:focus { outline: none; border-color: #fff; }
+.formError { color: #ff8fb8; font-size: 13px; min-height: 0; }
+.formError:empty { display: none; }
+.stack { display: flex; flex-direction: column; gap: 2px; }
+.stackRow { display: flex; align-items: center; gap: 8px; padding: 4px 8px; font-weight: 600; color: var(--muted); border-left: 3px solid transparent; }
+.stackRow.current { background: #fff; color: var(--ink); border-left-color: var(--accent); }
+.callRow { display: flex; gap: 10px; padding: 7px 8px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.callRow:hover { background: rgba(255, 255, 255, .06); }
+.callRow.current { background: #fff; color: var(--ink); }
+.callRow.current small { color: #6d4c82; }
+.callRow.past { opacity: .55; }
+.callRow small { display: block; color: var(--muted); font-size: 13px; }
+.step { font: 700 16px var(--cond); min-width: 22px; text-align: right; color: var(--accent); }
+.flag { display: inline-block; font: 700 11px var(--cond); text-transform: uppercase; letter-spacing: .08em; padding: 0 5px; border-radius: 3px; margin-left: 4px;
+  background: rgba(60, 196, 255, .2); color: #3cc4ff; }
+.callRow.current .flag { background: #e0f6ff; color: #0a6c94; }
+.choice { border: 1px dashed var(--accent); border-radius: 6px; padding: 8px 10px; margin: 8px 0; }
+.grip { cursor: col-resize; border-radius: 4px; }
+#graphWrap { grid-column: 3; } #gripR { grid-column: 4; } #detail { grid-column: 5; }
+.grip:hover, .grip.drag { background: rgba(255, 79, 163, .45); }
+body.noLeft main { --lw: 0px; } body.noLeft aside, body.noLeft #gripL { display: none; }
+body.noRight main { --rw: 0px; } body.noRight #detail, body.noRight #gripR { display: none; }
+#panelBtns { margin-left: auto; display: flex; gap: 6px; }
+#panelBtns button { padding: 4px 8px; }
+.viewTabs { display: flex; gap: 4px; }
+.viewTabs [aria-pressed="true"] { background: var(--text); color: var(--ink); }
+.showFlow #search, .showFlow #list, .showFlow .mapBtns, .showFlow #legend { display: none; }
+.showFlow #graph { visibility: hidden; }
+#flowList button { width: 100%; text-align: left; font: 600 15px Barlow, system-ui, sans-serif; text-transform: none;
+  letter-spacing: 0; border-top: 0; border-right: 0; border-radius: 0; }
+#flowView { position: absolute; inset: 0; display: flex; flex-direction: column; }
+#flowView[hidden] { display: none; }
+.flowBar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+#flowTrail { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+#flowTrail button { padding: 2px 6px; text-transform: none; letter-spacing: 0; text-align: left; }
+#flowGraph { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.flowCalls { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+@media (max-width: 1100px) {
+  main { grid-template-columns: 1fr; height: auto; }
+  .grip { display: none; } #graphWrap, #detail { grid-column: auto; }
+  #graphWrap { height: 75vh; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="tile lg" style="--c:var(--accent)"><i class="ph-fill ph-map-trifold"></i></span><span id="mapTitle">Code map</span></h1>
+  <span class="tab" id="meta">Loading…</span>
+  <span id="panelBtns">
+    <button type="button" id="toggleL" title="Toggle left panel" aria-label="Toggle left panel"><i class="ph-fill ph-sidebar-simple"></i>List</button>
+    <button type="button" id="toggleR" title="Toggle right panel" aria-label="Toggle right panel"><i class="ph-fill ph-sidebar-simple" style="transform:scaleX(-1)"></i>Details</button>
+  </span>
+</header>
+<main>
+  <aside>
+    <input type="search" id="search" placeholder="Search types, methods, or descriptions" aria-label="Search">
+    <div id="list"></div>
+    <div id="flowList" hidden></div>
+  </aside>
+  <div class="grip" id="gripL" title="Drag to resize. Double-click to close."></div>
+  <div id="graphWrap">
+    <div id="graph" role="img" aria-label="Type relationship map"></div>
+    <div class="mapBtns">
+      <button id="fitBtn" type="button"><i class="ph-fill ph-arrows-out"></i>Fit map</button>
+    </div>
+    <details id="legend"><summary><span class="tile sm" style="--c:#c9b8db"><i class="ph-fill ph-compass"></i></span>What the arrows mean</summary><div id="legendBody"></div></details>
+    <div id="flowView" hidden>
+      <div class="flowBar">
+        <nav id="flowTrail" aria-label="Flow path"></nav>
+        <button id="fitFlow" type="button" title="Fit flow" aria-label="Fit flow"><i class="ph-fill ph-arrows-out"></i></button>
+      </div>
+      <div id="flowGraph" role="group" aria-label="Flowchart"></div>
+    </div>
+  </div>
+  <div class="grip" id="gripR" title="Drag to resize. Double-click to close."></div>
+  <section id="detail" aria-live="polite">
+    <p class="empty"><span class="tile" style="--c:var(--accent)"><i class="ph-fill ph-hand-pointing"></i></span>Click a type or an arrow to see details, methods, and incoming and outgoing calls.</p>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/cytoscape@3.30.2/dist/cytoscape.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/elkjs@0.9.3/lib/elk.bundled.js"></script>
+<script>
+const GROUP_PALETTE = ['--g-ai', '--g-actions', '--g-game', '--g-telemetry', '--g-watch', '--g-editor'];
+let configuredGroups = [];
+
+const folderName = folder => folder.split('/').pop() || 'Root';
+function groupColor(folder) {
+  let hash = 0;
+  for (const char of folder) hash = (Math.imul(31, hash) + char.codePointAt(0)) >>> 0;
+  return GROUP_PALETTE[hash % GROUP_PALETTE.length];
+}
+
+const configText = value => typeof value === 'string' ? value.trim() : '';
+function readGroups(groups) {
+  if (!Array.isArray(groups)) return [];
+  return groups.filter(group => typeof group?.folder === 'string').map(group => {
+    const folder = group.folder;
+    const color = configText(group.color);
+    const validColor = /^--[\w-]+$/.test(color) ? CSS.supports('color', css(color)) : CSS.supports('color', color);
+    return { folder, label: configText(group.label) || folderName(folder), icon: configText(group.icon) || 'folder',
+      color: validColor ? color : groupColor(folder) };
+  }).sort((a, b) => b.folder.length - a.folder.length);
+}
+
+const EDGE_KINDS = {
+  inherits: { label: 'derives from', icon: 'tree-structure', color: '#c58cff', rank: 4, style: 'solid', arrow: 'triangle-backcurve', width: 3,
+    help: "Inherits from a base type. For example, Enemy derives from Character." },
+  creates:  { label: 'creates', icon: 'hammer', color: '#ff9a3d', rank: 3, style: 'dashed', arrow: 'triangle', width: 2.5,
+    help: "Creates an instance or adds a component at runtime. For example, LevelSpawner creates a Pickup." },
+  calls:    { label: 'calls', icon: 'phone-call', color: '#3cc4ff', rank: 2, style: 'solid', arrow: 'triangle', width: 2,
+    help: "Runs a method on another type. For example, Player calls Weapon.Fire." },
+  uses:     { label: 'uses', icon: 'package', color: '#4ade80', rank: 1, style: 'dotted', arrow: 'triangle', width: 1.6,
+    help: "Reads or modifies its data, or stores it in a field. For example, Inventory reads item data from ItemDefinition." },
+};
+// Forward and reverse wording for each relation.
+const SENTENCE = {
+  inherits: { out: 'derives from', in: 'Derived types', back: (a, b) => [b, ' is the base type of ', a, '.'] },
+  creates:  { out: 'creates', in: 'Created by', back: (a, b) => [b, ' is created by ', a, ' at runtime.'] },
+  calls:    { out: 'calls', in: 'Called by', back: (a, b) => ['A method on ', b, ' is called by ', a, '.'] },
+  uses:     { out: 'uses', in: 'Used by', back: (a, b) => ['Data on ', b, ' is read or modified by ', a, '.'] },
+};
+const KIND_ORDER = ['inherits', 'creates', 'calls', 'uses'];
+const MEMBER_SECTIONS = [
+  ['constructor', 'Constructors', 'wrench'], ['method', 'Methods', 'gear-six'], ['property', 'Properties', 'tag'],
+  ['field', 'Fields', 'push-pin'], ['constant', 'Constants', 'lock'], ['enumMember', 'Values', 'list-numbers'], ['event', 'Events', 'megaphone'],
+];
+const ACCESS_LABELS = { protectedorinternal: 'protected internal', protectedandinternal: 'private protected' };
+const ROW_H = 24, CARD_HEAD = 32, NODE_H = 32;
+const MAP_FONT = 'Barlow, system-ui, sans-serif', HEAD_FONT = '"Barlow Condensed", Barlow, sans-serif';
+
+const css = color => color.startsWith('--') ? getComputedStyle(document.documentElement).getPropertyValue(color).trim() : color;
+const cssColor = color => color.startsWith('--') ? `var(${color})` : color;
+function groupOf(path) {
+  const match = configuredGroups.find(g => path === g.folder || path.startsWith(g.folder + '/'));
+  if (match) return match;
+  const folder = path.split('/')[0];
+  return { folder, label: folderName(folder), color: groupColor(folder), icon: 'folder' };
+}
+const el = (tag, props = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k != null) e.append(k);
+  return e;
+};
+// Small icon tile; `color` is a CSS colour or a var name like '--g-ai'.
+const tile = (icon, color, size = '') => el('span', { class: 'tile ' + size, style: `--c:${cssColor(color)}` },
+  el('i', { class: 'ph-fill ph-' + icon }));
+const upper = s => s.toUpperCase();
+const measureCtx = document.createElement('canvas').getContext('2d');
+const textW = (s, font = `600 13px ${MAP_FONT}`) => { measureCtx.font = font; return Math.ceil(measureCtx.measureText(s).width); };
+
+let data, cy, byId = new Map(), callers = new Map(), selected = null, selectedEdge = null;
+// Kinds drawn only for the selected class; drawing every call at once turns the map into spaghetti.
+const hiddenKinds = new Set(['calls', 'uses']);
+
+// Every branch has its own map; branches.json lists them. ?branch= picks one, main by default.
+const BRANCH = new URLSearchParams(location.search).get('branch') || 'main';
+const getJson = url => fetch(url, { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error(url + ' ' + r.status); return r.json(); });
+const configReady = getJson('config.json').catch(() => ({}));
+getJson('branches.json').catch(() => [])
+  .then(branches => {
+    const entry = branches.find(b => b.name === BRANCH);
+    if (branches.length) buildBranchPicker(branches, entry ? BRANCH : null);
+    if (!entry && BRANCH !== 'main') throw new Error(`No code map for branch "${BRANCH}"`);
+    return getJson(entry ? entry.file : 'codemap.json');
+  })
+  .then(init)
+  .catch(err => { document.getElementById('meta').textContent = 'Could not load the code map (' + err.message + ')'; });
+
+function buildBranchPicker(branches, current) {
+  const pick = el('select', { class: 'tab', 'aria-label': 'Select branch', title: 'Choose which branch to show',
+    onchange: e => { const u = new URL(location.href); u.searchParams.set('branch', e.target.value); u.hash = ''; location.href = u; } },
+    branches.map(b => el('option', { value: b.name }, b.name)));
+  if (!current) pick.prepend(el('option', { value: '', disabled: '' }, BRANCH));
+  pick.value = current ?? '';
+  document.querySelector('header h1').after(el('label', { class: 'tab', style: 'display:inline-flex;gap:6px;align-items:center;padding:0 0 0 8px' },
+    el('i', { class: 'ph-fill ph-git-branch' }), pick));
+}
+
+async function init(d) {
+  const config = await configReady;
+  configuredGroups = readGroups(config?.groups);
+  const repoName = configText(d.repo).split('/').pop();
+  const title = configText(config?.title) || (repoName ? repoName + ' code map' : 'Code map');
+  document.title = title;
+  document.getElementById('mapTitle').textContent = title;
+  data = d;
+  for (const t of d.types) byId.set(t.id, t);
+  for (const t of d.types) for (const m of t.members) for (const r of m.refs) {
+    if (!callers.has(r)) callers.set(r, []);
+    callers.get(r).push({ type: t, member: m });
+  }
+
+  const meta = document.getElementById('meta');
+  const when = new Date(d.generatedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  meta.textContent = `${d.types.length} ${d.types.length === 1 ? 'type' : 'types'} · ${when}`;
+  if (d.repo && d.commit) meta.after(el('span', { class: 'tab' }, el('a', { href: `https://github.com/${d.repo}/commit/${d.commit}` }, 'commit ' + d.commit.slice(0, 7))));
+
+  computeHealth();
+  const mapPanel = render => () => { setFlowView(false); render(); };
+  const tabs = [
+    el('button', { type: 'button', class: 'tab', onclick: mapPanel(renderHealth) }, el('i', { class: 'ph-fill ph-heartbeat' }), `Health · ${issues.length}`),
+    el('button', { type: 'button', class: 'tab', onclick: mapPanel(renderTours) }, el('i', { class: 'ph-fill ph-path' }), 'Tours'),
+  ];
+  const newCount = d.types.filter(t => t.isNew).length + d.types.filter(t => !t.isNew).reduce((n, t) => n + t.members.filter(m => m.isNew).length, 0);
+  if (d.change?.compared && newCount)
+    tabs.push(el('button', { type: 'button', class: 'tab', onclick: mapPanel(renderNew) }, el('i', { class: 'ph-fill ph-sparkle' }), `New · ${newCount}`));
+  document.querySelector('header').append(...tabs);
+
+  buildLegend();
+  buildList('');
+  await Promise.all([document.fonts.load(`600 13px ${MAP_FONT}`), document.fonts.load(`700 14px ${HEAD_FONT}`)]).catch(() => {});
+  await buildGraph();
+  initFlows(d.flows ?? []);
+  enableMiddleMousePan(document.getElementById('graphWrap'), () => showingFlow ? flowCy : cy);
+  document.getElementById('search').addEventListener('input', e => buildList(e.target.value));
+  document.getElementById('fitBtn').addEventListener('click', () => { clearSelection(); fitHome(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !showingFlow) clearSelection(); });
+
+  const fromHash = decodeURIComponent(location.hash.slice(1));
+  if (byId.has(fromHash)) select(fromHash);
+}
+
+function buildLegend() {
+  const legend = document.getElementById('legendBody');
+  legend.append(el('div', { class: 'help', style: 'margin:6px 0 2px' }, "Enabled arrows stay visible on the map. Arrows for the selected type are always visible."));
+  for (const [kind, k] of Object.entries(EDGE_KINDS)) {
+    const box = el('input', hiddenKinds.has(kind) ? { type: 'checkbox', class: 'sw' } : { type: 'checkbox', class: 'sw', checked: '' });
+    const state = el('span', { class: 'state' }, box.checked ? 'On' : 'Off');
+    box.addEventListener('change', () => {
+      box.checked ? hiddenKinds.delete(kind) : hiddenKinds.add(kind);
+      state.textContent = box.checked ? 'On' : 'Off';
+      applyEdgeFilter();
+    });
+    const dash = k.style === 'dashed' ? '6 4' : k.style === 'dotted' ? '1 4' : '';
+    const label = el('label', { class: 'lrow' }, tile(k.icon, k.color, 'sm'), el('span', { style: `color:${k.color}` }, upper(k.label)), state, box);
+    const line = el('span', { style: `color:${k.color}` });
+    line.innerHTML = `<svg width="34" height="10" aria-hidden="true"><line x1="0" y1="5" x2="26" y2="5" stroke="currentColor" stroke-width="${k.width}" stroke-dasharray="${dash}" stroke-linecap="round"/><path d="M26 1 L33 5 L26 9 Z" fill="currentColor"/></svg>`;
+    label.insertBefore(line, state);
+    legend.append(label, el('div', { class: 'help' }, k.help));
+  }
+}
+
+function buildList(query) {
+  const q = query.trim().toLowerCase();
+  const list = document.getElementById('list');
+  list.replaceChildren();
+  const matches = t => !q || [t.name, t.summary, ...t.members.flatMap(m => [m.name, m.summary])]
+    .some(s => (s || '').toLowerCase().includes(q));
+  const groups = new Map();
+  for (const t of data.types.filter(matches)) {
+    const g = groupOf(t.group);
+    if (!groups.has(g.folder)) groups.set(g.folder, { g, types: [] });
+    groups.get(g.folder).types.push(t);
+  }
+  for (const { g, types } of [...groups.values()].sort((a, b) => a.g.folder.localeCompare(b.g.folder))) {
+    const box = el('div', {}, el('div', { class: 'groupHead' }, tile(g.icon, g.color), g.label));
+    for (const t of types.sort((a, b) => a.name.localeCompare(b.name))) {
+      box.append(el('a', { class: 'typeLink' + (t.id === selected ? ' active' : ''), href: '#' + encodeURIComponent(t.id), style: `--c:${cssColor(g.color)}`,
+        onclick: e => { e.preventDefault(); select(t.id); } },
+        t.name, t.isNew ? newTag() : null,
+        issues.some(i => i.t === t && i.kind !== 'note') ? el('i', { class: 'ph-fill ph-warning warnDot', title: 'Has a health warning' }) : null,
+        el('small', {}, t.summary || 'No description')));
+    }
+    list.append(box);
+  }
+  if (!list.children.length) list.append(el('p', { class: 'empty' }, 'No matches.'));
+}
+
+// Folders whose classes all derive from the same project class (e.g. every action derives from BotAction)
+// are drawn as one list card, so adding more of them grows the card downwards instead of the map sideways.
+// List cards: one tall box whose rows are classes, so arrows to any of them collapse into one.
+// A folder whose classes all share a base becomes a card in its parent; in a mixed folder,
+// 3+ siblings of one of our base classes get their own card inside it.
+function cardFolders() {
+  const byKey = (list, key) => list.reduce((m, t) => m.set(key(t), [...(m.get(key(t)) || []), t]), new Map());
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  const cards = new Map();
+  for (const [folder, types] of byKey(data.types, t => t.group)) {
+    const base = types[0].baseTypes[0];
+    if (types.length >= 2 && base && types.every(t => t.baseTypes[0] === base)) {
+      cards.set(folder, { types: types.sort(byName), folder, parent: upPath(folder), label: folderLabel(folder) });
+      continue;
+    }
+    for (const [b, kids] of byKey(types.filter(t => byId.has(t.baseTypes[0])), t => t.baseTypes[0]))
+      if (kids.length >= 3)
+        cards.set(folder + '#' + b, { types: kids.sort(byName), folder, parent: folder, label: upper(byId.get(b).name + ' types') });
+  }
+  return cards;
+}
+
+const upPath = p => p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
+const folderLabel = path => upper(configuredGroups.find(g => g.folder === path)?.label || folderName(path));
+const cardLabel = card => `${card.label} (${card.types.length})`;
+const HEAD_W = s => textW(s, `700 14px ${HEAD_FONT}`) + 10;
+
+// Shared look of both maps: filled class boxes, dashed folder frames, coloured arrows with their relation name.
+function mapStyle() {
+  return [
+    { selector: 'node', style: { width: 'data(w)', height: 'data(h)', shape: 'round-rectangle', label: 'data(label)',
+      'font-family': MAP_FONT, 'font-weight': 600, 'font-size': 13, color: '#fff', 'text-valign': 'center', 'text-halign': 'center',
+      'transition-property': 'opacity', 'transition-duration': 400 } },
+    { selector: 'node.type', style: { 'background-color': 'data(color)', 'border-color': '#fff', 'border-width': 1.5, 'border-opacity': 0.7, 'z-index': 20 } },
+    { selector: 'node.row', style: { 'background-opacity': 0, 'border-width': 0 } },
+    { selector: 'node.row.focus', style: { 'background-color': '#fff', 'background-opacity': 1, color: '#24102f' } },
+    { selector: 'node.abstract', style: { 'border-style': 'dashed', 'border-width': 2, 'border-opacity': 1 } },
+    { selector: 'node.folder, node.card', style: { 'font-family': HEAD_FONT, 'font-weight': 700, 'font-size': 14, color: 'data(color)',
+      'text-valign': 'top', 'text-margin-y': 22, 'z-index-compare': 'manual', 'z-index': 'data(z)', events: 'no' } },
+    { selector: 'node.folder', style: { 'background-color': 'data(color)', 'background-opacity': 0.07,
+      'border-color': 'data(color)', 'border-width': 1.5, 'border-style': 'dashed', 'border-opacity': 0.55 } },
+    { selector: 'node.card', style: { 'background-color': '#1c0a2c', 'border-color': 'data(color)', 'border-width': 2.5 } },
+    { selector: 'node.head', style: { 'background-opacity': 0, 'border-width': 0, 'font-family': HEAD_FONT, 'font-weight': 700, 'font-size': 14,
+      color: 'data(color)', events: 'no' } },
+    { selector: 'node.center', style: { 'font-size': 18, 'font-weight': 700, 'border-width': 3, 'border-opacity': 1 } },
+    { selector: 'edge', style: { 'curve-style': 'straight', width: 2, 'line-color': 'data(color)', 'target-arrow-color': 'data(color)',
+      'target-arrow-shape': 'triangle', 'arrow-scale': 1, opacity: 0.9, 'z-index': 10,
+      // Relation name on the line; hidden once it would be too small to read when zoomed out.
+      label: 'data(label)', 'font-family': HEAD_FONT, 'font-weight': 700, 'font-size': 12, color: 'data(color)',
+      'text-background-color': '#1c0a2c', 'text-background-opacity': 1, 'text-background-padding': 3,
+      'text-background-shape': 'roundrectangle', 'text-border-color': 'data(color)', 'text-border-width': 1.2, 'text-border-opacity': 1,
+      'min-zoomed-font-size': 7, 'text-events': 'yes' } },
+    { selector: 'edge.routed', style: { 'source-endpoint': 'data(se)', 'target-endpoint': 'data(te)' } },
+    { selector: 'edge.bent', style: { 'curve-style': 'segments', 'edge-distances': 'endpoints',
+      'segment-distances': 'data(dists)', 'segment-weights': 'data(weights)' } },
+    ...Object.entries(EDGE_KINDS).map(([kind, k]) => ({ selector: 'edge.' + kind,
+      style: { 'line-style': k.style, width: k.width, 'target-arrow-shape': k.arrow } })),
+    { selector: 'edge.inherits', style: { 'target-arrow-fill': 'hollow' } },
+    { selector: '.faded', style: { opacity: 0.12 } },
+    { selector: 'node.type.focus', style: { 'border-width': 3, 'border-opacity': 1 } },
+    { selector: 'edge.out, edge.in', style: { opacity: 1, 'z-index': 15 } },
+    { selector: 'edge.picked', style: { opacity: 1, width: 5, 'z-index': 30, 'font-size': 15 } },
+    { selector: '.hiddenKind', style: { display: 'none' } },
+    { selector: 'node.isNew', style: { 'underlay-color': '#ffd23f', 'underlay-opacity': 0.6, 'underlay-padding': 6, 'underlay-shape': 'round-rectangle' } },
+    { selector: 'node.hasNew', style: { 'underlay-color': '#ffd23f', 'underlay-opacity': 0.3, 'underlay-padding': 4, 'underlay-shape': 'round-rectangle' } },
+    // Card rows sit 3px apart, so their glow stays inside the row instead of overlapping the neighbours.
+    { selector: 'node.row.isNew, node.row.hasNew', style: { 'underlay-padding': 1 } },
+    { selector: 'node.tourNext', style: { 'underlay-color': '#3cc4ff', 'underlay-opacity': 0.75, 'underlay-padding': 8, 'underlay-shape': 'round-rectangle', opacity: 1 } },
+    { selector: '.dim', style: { opacity: 0.35 } },
+    { selector: 'node.folder.dim', style: { opacity: 0.25 } },
+    { selector: 'node.row.lifted', style: { 'background-opacity': 1, 'border-width': 1.5, 'border-opacity': 0.7 } },
+  ];
+}
+
+async function buildGraph() {
+  const cards = cardFolders();
+  const cardOf = new Map([...cards].flatMap(([key, c]) => c.types.map(t => [t.id, key])));
+  const drawnId = id => cardOf.has(id) ? 'card:' + cardOf.get(id) : id;
+
+  // ELK graph: folders are containers, classes are boxes, list cards are single tall boxes.
+  const root = { id: 'root', children: [], edges: [], layoutOptions: {
+    'elk.algorithm': 'layered', 'elk.direction': 'DOWN', 'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
+    'elk.edgeRouting': 'ORTHOGONAL',
+    'elk.layered.spacing.nodeNodeBetweenLayers': '45', 'elk.spacing.nodeNode': '30',
+    'elk.layered.spacing.edgeNodeBetweenLayers': '18', 'elk.spacing.edgeNode': '14', 'elk.spacing.edgeEdge': '8',
+    'elk.layered.crossingMinimization.strategy': 'LAYER_SWEEP' } };
+  const containers = new Map([['', root]]);
+  const container = path => {
+    if (containers.has(path)) return containers.get(path);
+    const parent = container(path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
+    const node = { id: 'dir:' + path, children: [], layoutOptions: { 'elk.padding': '[top=34,left=16,bottom=16,right=16]' } };
+    parent.children.push(node);
+    containers.set(path, node);
+    return node;
+  };
+  for (const [key, card] of cards) {
+    container(card.parent).children.push({ id: 'card:' + key, width: Math.max(HEAD_W(cardLabel(card)), ...card.types.map(t => textW(t.name))) + 36,
+      height: CARD_HEAD + card.types.length * ROW_H + 8 });
+  }
+  for (const t of data.types) {
+    if (!cardOf.has(t.id)) container(t.group).children.push({ id: t.id, width: textW(t.name) + 28, height: NODE_H });
+  }
+
+  // One arrow per drawn pair: the strongest relation wins; `pairs` remembers which classes it stands for.
+  const drawn = new Map();
+  for (const e of data.edges) {
+    const s = drawnId(e.from), t = drawnId(e.to);
+    if (s === t) continue;
+    const key = s + '→' + t;
+    const d = drawn.get(key) || { id: 'e:' + key, s, t, kind: e.kind, pairs: [] };
+    if (EDGE_KINDS[e.kind].rank > EDGE_KINDS[d.kind].rank) d.kind = e.kind;
+    d.pairs.push([e.from, e.to]);
+    drawn.set(key, d);
+  }
+  // Each edge lives in the deepest folder holding both ends; ELK then gives its route relative to that folder.
+  const up = upPath;
+  const parentPath = id => id.startsWith('card:') ? cards.get(id.slice(5)).parent : byId.get(id).group;
+  const lca = (a, b) => { while (a && a !== b && !(b + '/').startsWith(a + '/')) a = up(a); return a; };
+  for (const d of drawn.values()) {
+    const shared = lca(parentPath(d.s), parentPath(d.t));
+    container(shared).edges = container(shared).edges || [];
+    container(shared).edges.push({ id: d.id, sources: [d.s], targets: [d.t] });
+  }
+
+  const laid = await new ELK().layout(root);
+
+  const elements = [];
+  const boxes = new Map();
+  const routes = [];
+  const visit = (n, depth, ox, oy) => {
+    for (const e of n.edges || []) routes.push({ e, ox, oy });
+    for (const c0 of n.children || []) {
+      const c = { ...c0, x: c0.x + ox, y: c0.y + oy };
+      boxes.set(c.id, { x: c.x, y: c.y, w: c.width, h: c.height });
+      const center = { x: c.x + c.width / 2, y: c.y + c.height / 2 };
+      if (c.id.startsWith('dir:')) {
+        const path = c.id.slice(4);
+        elements.push({ group: 'nodes', data: { id: c.id, label: folderLabel(path), w: c.width, h: c.height, z: depth, color: css(groupOf(path).color) },
+          position: center, classes: 'folder' });
+        visit(c0, depth + 1, c.x, c.y);
+      } else if (c.id.startsWith('card:')) {
+        const card = cards.get(c.id.slice(5)), types = card.types, color = css(groupOf(card.folder).color);
+        elements.push({ group: 'nodes', data: { id: c.id, label: cardLabel(card), w: c.width, h: c.height, color, z: depth },
+          position: center, classes: 'card' });
+        types.forEach((t, i) => elements.push({ group: 'nodes', data: { id: t.id, label: t.name, w: c.width - 12, h: ROW_H - 3, color, card: c.id },
+          position: { x: center.x, y: c.y + CARD_HEAD + i * ROW_H + ROW_H / 2 }, classes: 'type row' + (t.isAbstract ? ' abstract' : '') + newClass(t) }));
+      } else {
+        const t = byId.get(c.id);
+        elements.push({ group: 'nodes', data: { id: c.id, label: t.name, w: c.width, h: c.height, color: css(groupOf(t.group).color) },
+          position: center, classes: 'type' + (t.isAbstract ? ' abstract' : '') + newClass(t) });
+      }
+    }
+  };
+  visit(laid, 0, 0, 0);
+
+  for (const { e, ox, oy } of routes) {
+    const d = drawn.get(e.id.slice(2));
+    const shift = p => ({ x: p.x + ox, y: p.y + oy });
+    const raw = e.sections?.[0];
+    const sec = raw && { startPoint: shift(raw.startPoint), endPoint: shift(raw.endPoint), bendPoints: (raw.bendPoints || []).map(shift) };
+    const data_ = { id: e.id, source: d.s, target: d.t, kind: d.kind, pairs: d.pairs, label: EDGE_KINDS[d.kind].label, color: EDGE_KINDS[d.kind].color };
+    if (sec) Object.assign(data_, route(sec, boxes.get(d.s), boxes.get(d.t)));
+    elements.push({ group: 'edges', data: data_, classes: d.kind + (sec ? ' routed' : '') + (sec?.bendPoints.length ? ' bent' : '') });
+  }
+
+  cy = cytoscape({
+    container: document.getElementById('graph'),
+    elements,
+    layout: { name: 'preset' },
+    autoungrabify: true, // arrows are pre-routed, so boxes must stay where the layout put them
+    wheelSensitivity: 0.25,
+    style: mapStyle(),
+  });
+  cy.nodes().forEach(n => n.data('home', { ...n.position() }));
+  cy.fit(undefined, 30);
+  applyEdgeFilter();
+  cy.on('tap', 'node.type', e => {
+    const id = e.target.data('target') || e.target.id();
+    id === selected ? renderDetail(byId.get(id)) : select(id);
+  });
+  cy.on('tap', 'edge', e => selectEdge(e.target));
+  cy.on('tap', e => { if (e.target === cy) clearSelection(); });
+}
+
+// Turns ELK's absolute route into cytoscape's form: endpoints relative to box centres,
+// bends as (weight along, distance across) the start→end line.
+function route(sec, sb, tb) {
+  const s = sec.startPoint, t = sec.endPoint, bends = sec.bendPoints || [];
+  const vx = t.x - s.x, vy = t.y - s.y, len2 = vx * vx + vy * vy || 1, len = Math.sqrt(len2);
+  const weights = [], dists = [];
+  for (const p of bends) {
+    const px = p.x - s.x, py = p.y - s.y;
+    weights.push((px * vx + py * vy) / len2);
+    dists.push((px * vy - py * vx) / len * -1);
+  }
+  const rel = (p, b) => `${p.x - (b.x + b.w / 2)}px ${p.y - (b.y + b.h / 2)}px`;
+  return { weights, dists, se: rel(s, sb), te: rel(t, tb) };
+}
+
+// Middle-button drag pans whichever map is showing (also over a node); captured before cytoscape sees it.
+function enableMiddleMousePan(container, current) {
+  let last = null;
+  container.addEventListener('mousedown', e => {
+    if (e.button !== 1) return;
+    e.preventDefault();
+    e.stopPropagation();
+    last = { x: e.clientX, y: e.clientY };
+    container.style.cursor = 'grabbing';
+  }, true);
+  window.addEventListener('mousemove', e => {
+    if (!last) return;
+    current()?.panBy({ x: e.clientX - last.x, y: e.clientY - last.y });
+    last = { x: e.clientX, y: e.clientY };
+  });
+  window.addEventListener('mouseup', e => {
+    if (e.button !== 1 || !last) return;
+    last = null;
+    container.style.cursor = '';
+  });
+  container.addEventListener('auxclick', e => { if (e.button === 1) e.preventDefault(); });
+}
+
+const touches = (edge, id) => edge.data('pairs').some(([a, b]) => a === id || b === id);
+
+// Switched-off kinds stay hidden, except on the selected class.
+function applyEdgeFilter() {
+  cy.edges().forEach(e => e.toggleClass('hiddenKind', hiddenKinds.has(e.data('kind'))
+    && !((selected && touches(e, selected)) || e === selectedEdge)));
+}
+
+function clearSelection() {
+  selected = null;
+  selectedEdge = null;
+  unfocus();
+  applyEdgeFilter(); // camera stays put; only the "Fit map" button zooms out
+  history.replaceState(null, '', location.pathname + location.search);
+  buildList(document.getElementById('search').value);
+}
+
+// Selecting a class keeps the map exactly as it is: its own arrows light up, everything unrelated fades,
+// and the camera zooms in on it and its neighbours.
+function select(id) {
+  const t = byId.get(id);
+  if (!t) return;
+  selected = id;
+  selectedEdge = null;
+  history.replaceState(null, '', '#' + encodeURIComponent(id));
+  buildList(document.getElementById('search').value);
+  renderDetail(t);
+  focusOn(id);
+}
+
+const ANIM = { duration: 450, easing: 'ease-in-out-cubic' };
+
+function focusOn(id) {
+  cy.stop(true);
+  cy.elements().removeClass('faded dim focus in out picked lifted');
+  applyEdgeFilter();
+  const mine = cy.edges().filter(e => touches(e, id));
+  // On a card arrow only the pairs with this class count, not every row of the card.
+  const near = new Set([id, ...mine.flatMap(e => e.data('pairs').filter(p => p.includes(id)).flat())]);
+  cy.edges().not(mine).addClass('faded');
+  mine.addClass('out');
+  cy.nodes('.type').filter(n => !near.has(n.id())).addClass('dim');
+  cy.nodes('.row').filter(n => near.has(n.id())).addClass('lifted');
+  cy.nodes('.card').filter(c => !cy.nodes('.row').some(r => r.data('card') === c.id() && near.has(r.id()))).addClass('dim');
+  cy.nodes('.folder').addClass('dim');
+  cy.getElementById(id).addClass('focus');
+  const shown = cy.nodes().filter(n => near.has(n.id())).union(mine);
+  cy.animate({ fit: { eles: shown, padding: 90 }, ...ANIM });
+}
+
+function fitHome() {
+  cy.animate({ fit: { eles: cy.elements(), padding: 30 }, ...ANIM });
+}
+
+function unfocus() {
+  cy.stop(true);
+  cy.elements().removeClass('faded dim focus in out picked lifted');
+}
+
+// Class name pill in its folder colour, the same colour as its box on the map.
+function typeChip(id, text, onclick = () => select(id)) {
+  const t = byId.get(id);
+  const color = t ? groupOf(t.group).color : '--muted';
+  return el('button', { class: 'chip', type: 'button', style: `--c:${cssColor(color)}`, onclick }, text || (t ? t.name : id));
+}
+
+// Clicking an arrow on the big map explains it as sentences.
+function selectEdge(edge) {
+  selected = null;
+  selectedEdge = edge;
+  cy.elements().removeClass('faded dim focus in out picked lifted');
+  const ends = new Set(edge.data('pairs').flat());
+  cy.nodes('.type').filter(n => !ends.has(n.id())).addClass('faded');
+  cy.edges().not(edge).addClass('faded');
+  edge.addClass('picked');
+  applyEdgeFilter();
+  cy.animate({ fit: { eles: edge.union(edge.connectedNodes()), padding: 80 }, duration: 250 });
+  buildList(document.getElementById('search').value);
+  renderEdgeDetail(edge.data('kind'), edge.data('pairs'));
+}
+
+// Who does what to whom, the same thing said backwards, and where in the code.
+function renderEdgeDetail(kind, pairs) {
+  const k = EDGE_KINDS[kind];
+  const seen = new Set();
+  const blocks = pairs.filter(([a, b]) => !seen.has(a + '>' + b) && seen.add(a + '>' + b)).map(([a, b]) => {
+    const A = byId.get(a), B = byId.get(b);
+    const where = [];
+    for (const m of A.members) for (const r of m.refs) {
+      if (r !== b && !r.startsWith(b + '.')) continue;
+      where.push(el('div', {}, el('code', {}, `${A.name}.${m.name}`), ' → ', el('code', {}, r === b ? B.name : `${B.name}.${r.slice(b.length + 1)}`)));
+    }
+    // A card arrow shows its strongest kind; each pair is described by its own strongest kind.
+    const own = data.edges.filter(e => e.from === a && e.to === b).map(e => e.kind)
+      .sort((x, y) => EDGE_KINDS[y].rank - EDGE_KINDS[x].rank)[0] || kind;
+    const s = SENTENCE[own];
+    return el('div', { class: 'pairBox' },
+      el('div', { class: 'sentence' }, typeChip(a), ' ', el('span', { class: 'verb', style: `color:${EDGE_KINDS[own].color}` }, s.out), ' ', typeChip(b)),
+      el('div', { class: 'rel' }, s.back(typeChip(a), typeChip(b))),
+      where.length ? el('div', { class: 'where' }, 'Locations in code', where.slice(0, 8),
+        where.length > 8 ? el('div', {}, `+${where.length - 8} more`) : null) : null);
+  });
+
+  document.getElementById('detail').replaceChildren(...[
+    el('div', { class: 'groupHead' }, tile(k.icon, k.color), 'Arrow'),
+    el('h3', { style: `color:${k.color}` }, upper(k.label)),
+    el('p', { class: 'summary' }, k.help),
+    blocks.length > 1 ? el('p', { class: 'rel' }, `This arrow groups ${blocks.length} relationships from a list card.`) : null,
+    ...blocks,
+  ].filter(Boolean));
+  document.getElementById('detail').scrollTop = 0;
+}
+
+function sourceLink(t, line) {
+  if (!data.repo) return el('span', {}, `${data.sourceRoot}/${t.file}:${line}`);
+  const ref = data.commit || 'main';
+  return el('a', { href: `https://github.com/${data.repo}/blob/${ref}/${data.sourceRoot}/${t.file}#L${line}`, target: '_blank', rel: 'noopener' }, `${t.file}:${line}`);
+}
+
+function relationList(title, icon, edges, pick, side) {
+  if (!edges.length) return null;
+  const byKind = KIND_ORDER.map(kind => [kind, edges.filter(e => e.kind === kind)]).filter(([, es]) => es.length);
+  return el('div', {}, el('h2', {}, tile(icon, '#c9b8db', 'sm'), title), ...byKind.map(([kind, es]) =>
+    el('div', { class: 'rel' },
+      el('span', { class: 'verb', style: `color:${EDGE_KINDS[kind].color}` }, side === 'out' ? 'This type ' + SENTENCE[kind].out + ':' : SENTENCE[kind].in + ':'),
+      el('div', { class: 'chips' }, es.map(e => typeChip(pick(e)))))));
+}
+
+function renderDetail(t) {
+  const box = document.getElementById('detail');
+  const g = groupOf(t.group);
+  const badges = [el('span', { class: 'badge plain' }, t.kind)];
+  if (t.isAbstract) badges.push(el('span', { class: 'badge' }, tile('puzzle-piece', '#c58cff', 'sm'), 'abstract'));
+  if (t.isStatic) badges.push(el('span', { class: 'badge plain' }, 'static'));
+  if (t.unityBase) badges.push(el('span', { class: 'badge', title: 'Derives from a Unity type' }, tile('cube', '#5aa2f8', 'sm'), 'Unity: ' + t.unityBase));
+  if (t.isNew) badges.push(newTag());
+  badges.push(...issuesOf(t).map(issueTag));
+
+  const outEdges = data.edges.filter(e => e.from === t.id && e.to !== t.id);
+  const inEdges = data.edges.filter(e => e.to === t.id && e.from !== t.id);
+
+  const sections = MEMBER_SECTIONS.map(([kind, title, icon]) => {
+    const ms = t.members.filter(m => m.kind === kind);
+    if (!ms.length) return null;
+    return el('div', {}, el('h2', {}, tile(icon, '#c9b8db', 'sm'), `${title} (${ms.length})`), ms.map(m => renderMember(t, m)));
+  });
+
+  box.replaceChildren(...[
+    el('div', { class: 'groupHead' }, tile(g.icon, g.color), g.label),
+    el('h3', {}, t.name),
+    el('div', {}, badges),
+    t.summary ? el('p', { class: 'summary' }, t.summary) : el('p', { class: 'summary nosummary' }, 'No description for this type.'),
+    el('div', { class: 'rel' }, 'File: ', sourceLink(t, t.line)),
+    ...(actionsFor(t) || []),
+    relationList('Outgoing relationships', 'arrow-circle-right', outEdges, e => e.to, 'out'),
+    relationList('Incoming relationships', 'arrow-circle-left', inEdges, e => e.from, 'in'),
+    ...sections,
+  ].filter(Boolean));
+  box.scrollTop = 0;
+}
+
+function renderMember(t, m) {
+  const tags = [];
+  if (m.unityCallback) tags.push(el('span', { class: 'badge', title: 'Unity calls this method automatically' }, tile('game-controller', '#5aa2f8', 'sm'), 'Unity callback'));
+  if (m.isAbstract) tags.push(el('span', { class: 'badge' }, tile('puzzle-piece', '#c58cff', 'sm'), 'implemented by derived types'));
+  if (m.isOverride) tags.push(el('span', { class: 'badge' }, tile('arrows-clockwise', '#c58cff', 'sm'), 'overrides a base method'));
+  if (m.isStatic) tags.push(el('span', { class: 'badge plain' }, 'static'));
+  tags.push(el('span', { class: 'badge plain' }, ACCESS_LABELS[m.access] || m.access));
+  if (m.isNew) tags.push(newTag());
+  tags.push(...issuesOf(t, m).map(issueTag));
+
+  const ownerOf = r => r.slice(0, r.lastIndexOf('.'));
+  const calls = m.refs.filter(r => (r.includes('.') && byId.has(ownerOf(r)) && ownerOf(r) !== t.id) || (byId.has(r) && r !== t.id));
+  const own = m.refs.filter(r => r.startsWith(t.id + '.') && r !== t.id + '.' + m.name);
+  const by = (callers.get(t.id + '.' + m.name) || []).filter(c => !(c.type.id === t.id && c.member.name === m.name));
+
+  const refChip = r => {
+    const typeId = byId.has(r) ? r : ownerOf(r);
+    const name = byId.has(r) ? byId.get(r).name : byId.get(typeId).name + '.' + r.slice(r.lastIndexOf('.') + 1);
+    return typeChip(typeId, name);
+  };
+
+  return el('div', { class: 'member' },
+    el('code', {}, m.signature), ' ', ...tags,
+    m.summary ? el('p', { class: 'summary' }, m.summary) : el('p', { class: 'summary nosummary' }, 'No description'),
+    calls.length ? el('div', { class: 'rel' }, 'References in other types', el('div', { class: 'chips' }, calls.map(refChip))) : null,
+    own.length ? el('div', { class: 'rel' }, 'References in this type: ' + own.map(r => r.slice(r.lastIndexOf('.') + 1)).join(', ')) : null,
+    by.length ? el('div', { class: 'rel' }, 'Referenced by', el('div', { class: 'chips' },
+      by.map(c => typeChip(c.type.id, c.type.id === t.id ? c.member.name : c.type.name + '.' + c.member.name)))) : null,
+    actionsFor(t, m),
+  );
+}
+
+// ---------- Health checks: automatic warnings that refresh on every push ----------
+const LONG_METHOD = 40, MANY_PARAMS = 5, MANY_DEPS = 8;
+const HEALTH = {
+  note:   { label: 'Missing description', icon: 'note-blank', color: '#c9b8db', help: 'Add a description to explain what this code does.' },
+  long:   { label: 'Long method', icon: 'ruler', color: '#ff9a3d', help: `Methods longer than ${LONG_METHOD} lines can be easier to read when split into smaller methods.` },
+  params: { label: 'Many parameters', icon: 'list-plus', color: '#ff9a3d', help: `Methods with more than ${MANY_PARAMS} parameters can be harder to call.` },
+  unused: { label: 'Possibly unused', icon: 'ghost', color: '#a78bfa', help: 'The map found no references to this code. It may be unused or missing a connection.' },
+  deps:   { label: 'Many dependencies', icon: 'link', color: '#ff4fa3', help: `Types with more than ${MANY_DEPS} dependencies can be affected when a dependency changes.` },
+};
+let issues = [];
+
+function paramCount(signature) {
+  const open = signature.indexOf('(');
+  if (open < 0) return 0;
+  const inside = signature.slice(open + 1, signature.lastIndexOf(')')).trim();
+  if (!inside) return 0;
+  let depth = 0, count = 1;
+  for (const ch of inside) {
+    if (ch === '<' || ch === '(' || ch === '[') depth++;
+    else if (ch === '>' || ch === ')' || ch === ']') depth--;
+    else if (ch === ',' && depth === 0) count++;
+  }
+  return count;
+}
+
+function computeHealth() {
+  issues = [];
+  const add = (t, m, kind, text) => issues.push({ t, m, kind, text });
+  for (const t of data.types) {
+    if (!t.summary) add(t, null, 'note', 'No description');
+    const usedBySomeone = data.edges.some(e => e.to === t.id && e.from !== t.id);
+    // Unity creates MonoBehaviours and ScriptableObjects itself (also through a parent class), so "nobody uses it" means nothing for them.
+    if (!usedBySomeone && !unityMade(t) && !t.isStatic) add(t, null, 'unused', 'No references from other types found');
+    const deps = new Set(data.edges.filter(e => e.from === t.id && e.to !== t.id).map(e => e.to)).size;
+    if (deps > MANY_DEPS) add(t, null, 'deps', `Depends on ${deps} types`);
+    for (const m of t.members) {
+      if (!m.summary) add(t, m, 'note', 'No description');
+      if ((m.kind === 'method' || m.kind === 'constructor') && m.lines > LONG_METHOD) add(t, m, 'long', `${m.lines} lines`);
+      const params = paramCount(m.signature);
+      if (params > MANY_PARAMS) add(t, m, 'params', `${params} parameters`);
+      const usedElsewhere = (callers.get(t.id + '.' + m.name) || []).some(c => !(c.type.id === t.id && c.member.name === m.name));
+      if (m.access === 'private' && !m.unityCallback && (m.kind === 'method' || m.kind === 'field') && !usedElsewhere)
+        add(t, m, 'unused', 'No references found');
+    }
+  }
+}
+
+const unityMade = t => !!t.unityBase || t.baseTypes.some(b => byId.has(b) && unityMade(byId.get(b)));
+const issuesOf = (t, m) => issues.filter(i => i.t === t && i.m === (m || null));
+const issueTag = i => el('span', { class: 'badge', title: HEALTH[i.kind].help }, tile(HEALTH[i.kind].icon, HEALTH[i.kind].color, 'sm'), HEALTH[i.kind].label + ' · ' + i.text);
+const newTag = () => el('span', { class: 'newTag' }, 'NEW');
+
+function renderHealth() {
+  const box = document.getElementById('detail');
+  const kinds = Object.keys(HEALTH).filter(k => issues.some(i => i.kind === k));
+  box.replaceChildren(...[
+    el('div', { class: 'groupHead' }, tile('heartbeat', '#4ade80'), 'Health report'),
+    el('h3', {}, issues.length ? `${issues.length} ${issues.length === 1 ? 'warning' : 'warnings'}` : 'No warnings'),
+    el('p', { class: 'summary' }, 'Automatic checks run on every push and flag code worth reviewing.'),
+    el('div', { class: 'chips' }, kinds.map(k => el('span', { class: 'badge', title: HEALTH[k].help }, tile(HEALTH[k].icon, HEALTH[k].color, 'sm'),
+      `${HEALTH[k].label}: ${issues.filter(i => i.kind === k).length}`))),
+    ...kinds.map(k => el('div', {}, el('h2', {}, tile(HEALTH[k].icon, HEALTH[k].color, 'sm'), HEALTH[k].label),
+      el('p', { class: 'rel' }, HEALTH[k].help),
+      issues.filter(i => i.kind === k).map(i => el('div', { class: 'issueRow' },
+        typeChip(i.t.id, i.m ? `${i.t.name}.${i.m.name}` : i.t.name), el('span', {}, i.text))))),
+  ]);
+  box.scrollTop = 0;
+}
+
+// ---------- New in the last commit that changed the code ----------
+const newClass = t => (t.isNew ? ' isNew' : '') + (!t.isNew && t.hasNewMembers ? ' hasNew' : '');
+
+function renderNew() {
+  const box = document.getElementById('detail');
+  const newTypes = data.types.filter(t => t.isNew);
+  const newMembers = data.types.filter(t => !t.isNew).flatMap(t => t.members.filter(m => m.isNew).map(m => ({ t, m })));
+  const c = data.change;
+  box.replaceChildren(...[
+    el('div', { class: 'groupHead' }, tile('sparkle', '#ffd23f'), 'What’s new'),
+    el('h3', {}, c.message || 'Latest code change'),
+    el('p', { class: 'rel' }, [c.date ? new Date(c.date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) + ' · ' : '',
+      data.repo && c.sha ? el('a', { href: `https://github.com/${data.repo}/commit/${c.sha}`, target: '_blank', rel: 'noopener' }, 'commit ' + c.sha.slice(0, 7)) : null]),
+    el('p', { class: 'summary' }, 'Types and members added in the latest commit that changed the code glow yellow on the map.'),
+    newTypes.length ? el('div', {}, el('h2', {}, tile('cube', '#ffd23f', 'sm'), `New types (${newTypes.length})`),
+      el('div', { class: 'chips' }, newTypes.map(t => typeChip(t.id)))) : null,
+    newMembers.length ? el('div', {}, el('h2', {}, tile('gear-six', '#ffd23f', 'sm'), `New members (${newMembers.length})`),
+      el('div', { class: 'chips' }, newMembers.map(({ t, m }) => typeChip(t.id, `${t.name}.${m.name}`)))) : null,
+    !newTypes.length && !newMembers.length ? el('p', { class: 'empty' }, 'The latest code change updated existing code without adding any types or members.') : null,
+  ].filter(Boolean));
+  box.scrollTop = 0;
+}
+
+// ---------- Tours: step through what a method runs, in order, like a debugger ----------
+let tour = null;
+
+const methodById = id => {
+  const typeId = id.slice(0, id.lastIndexOf('.')), name = id.slice(id.lastIndexOf('.') + 1), t = byId.get(typeId);
+  if (!t) return null;
+  const options = t.members.filter(m => m.name === name && m.kind === 'method');
+  const m = options.find(o => o.calls.length) || options[0];
+  return m ? { t, m } : null;
+};
+// Classes that write their own version of an abstract or virtual method (e.g. every action's Tick).
+const overridesOf = (t, m) => data.types.filter(x => x.baseTypes.includes(t.id))
+  .map(x => ({ t: x, m: x.members.find(y => y.name === m.name && y.isOverride) })).filter(o => o.m);
+
+function renderTours() {
+  const box = document.getElementById('detail');
+  const entries = data.types.flatMap(t => t.members.filter(m => m.unityCallback && m.calls.length).map(m => ({ t, m })))
+    .sort((a, b) => a.t.name.localeCompare(b.t.name));
+  box.replaceChildren(...[
+    el('div', { class: 'groupHead' }, tile('path', '#3cc4ff'), 'Tours'),
+    el('h3', {}, 'How does the code run?'),
+    el('p', { class: 'summary' }, 'Follow calls in order, starting with methods Unity calls automatically. Tours are generated from the source code.'),
+    tour ? el('button', { type: 'button', onclick: renderTour }, el('i', { class: 'ph-fill ph-play' }), 'Resume tour') : null,
+    el('h2', {}, tile('play', '#3cc4ff', 'sm'), 'Entry points'),
+    entries.map(({ t, m }) => el('div', { class: 'issueRow' },
+      el('button', { type: 'button', class: 'mini', title: 'Start tour', 'aria-label': `Start tour at ${t.name}.${m.name}`, onclick: () => startTour(t, m) }, el('i', { class: 'ph-fill ph-play' })),
+      typeChip(t.id, `${t.name}.${m.name}`), el('span', {}, `${m.calls.length} ${m.calls.length === 1 ? 'step' : 'steps'}`))),
+  ].filter(Boolean));
+  box.scrollTop = 0;
+}
+
+function startTour(t, m) {
+  tour = { title: `${t.name}.${m.name}`, entry: { t, m }, stack: [{ t, m, idx: 0 }], choice: null, done: false };
+  renderTour();
+}
+
+function tourStep(action) {
+  if (!tour || tour.done) return;
+  tour.choice = null;
+  const f = tour.stack[tour.stack.length - 1];
+  if (action === 'into') {
+    const call = f.m.calls[f.idx];
+    const target = call && methodById(call.to);
+    if (!target) return tourStep('over');
+    const options = [...(target.m.isAbstract ? [] : [target]), ...overridesOf(target.t, target.m)];
+    if (options.length > 1) { tour.choice = options; return renderTour(); }
+    tour.stack.push({ ...options[0], idx: 0 });
+  } else if (action === 'over') {
+    if (f.idx < f.m.calls.length) f.idx++;
+    else return tourStep('out');
+  } else if (action === 'out') {
+    tour.stack.pop();
+    if (!tour.stack.length) tour.done = true;
+    else tour.stack[tour.stack.length - 1].idx++;
+  }
+  renderTour();
+}
+
+function pickOverride(option) {
+  tour.choice = null;
+  tour.stack.push({ ...option, idx: 0 });
+  renderTour();
+}
+
+const callTags = c => [c.cond ? el('span', { class: 'flag', title: 'Inside an if, switch, or ?: expression. May be skipped.' }, 'conditional') : null,
+  c.loop ? el('span', { class: 'flag', title: 'Inside a loop. May run more than once.' }, 'in loop') : null,
+  c.later ? el('span', { class: 'flag', title: 'Inside a lambda. Runs later.' }, 'deferred') : null];
+
+function renderTour() {
+  const box = document.getElementById('detail');
+  if (!tour) return renderTours();
+  const f = tour.stack[tour.stack.length - 1];
+  const controls = el('div', { class: 'tourBar' },
+    el('button', { type: 'button', onclick: () => tourStep('into'), title: 'Step into the selected call' }, el('i', { class: 'ph-fill ph-arrow-elbow-down-right' }), 'Step into'),
+    el('button', { type: 'button', onclick: () => tourStep('over'), title: 'Skip to the next call' }, el('i', { class: 'ph-fill ph-skip-forward' }), 'Step over'),
+    el('button', { type: 'button', onclick: () => tourStep('out'), title: 'Return to the caller' }, el('i', { class: 'ph-fill ph-arrow-elbow-left-up' }), 'Step out'),
+    el('button', { type: 'button', onclick: () => { tour = null; clearSelection(); renderTours(); }, title: 'End tour' }, el('i', { class: 'ph-fill ph-stop' }), 'End'));
+
+  if (tour.done) {
+    box.replaceChildren(el('div', { class: 'groupHead' }, tile('path', '#3cc4ff'), 'Tour'), el('h3', {}, 'Tour complete'),
+      el('p', { class: 'summary' }, `You reached the end of ${tour.title}. Unity runs it again on the next frame or when the event occurs.`),
+      el('button', { type: 'button', onclick: () => startTour(tour.entry.t, tour.entry.m) }, el('i', { class: 'ph-fill ph-arrow-counter-clockwise' }), 'Restart'),
+      el('button', { type: 'button', onclick: renderTours }, el('i', { class: 'ph-fill ph-list' }), 'Other tours'));
+    return;
+  }
+
+  const stack = el('div', { class: 'stack' }, [...tour.stack].reverse().map((s, i) =>
+    el('div', { class: 'stackRow' + (i === 0 ? ' current' : '') }, tile(groupOf(s.t.group).icon, groupOf(s.t.group).color, 'sm'), `${s.t.name}.${s.m.name}`)));
+
+  const rows = f.m.calls.map((c, i) => {
+    const target = methodById(c.to);
+    const name = target ? `${target.t.name}.${target.m.name}` : c.to.split('.').slice(-2).join('.');
+    return el('div', { class: 'callRow' + (i === f.idx ? ' current' : '') + (i < f.idx ? ' past' : ''),
+      onclick: () => { f.idx = i; tour.choice = null; renderTour(); } },
+      el('span', { class: 'step' }, String(i + 1)), el('div', {},
+        el('div', {}, el('b', {}, name), ' ', ...callTags(c)),
+        target?.m.summary ? el('small', {}, target.m.summary) : null));
+  });
+  rows.push(el('div', { class: 'callRow' + (f.idx >= f.m.calls.length ? ' current' : ''), onclick: () => { f.idx = f.m.calls.length; renderTour(); } },
+    el('span', { class: 'step' }, '■'), el('div', {}, el('b', {}, f.m.calls.length ? 'Return to the caller' : 'This method calls no other methods'))));
+
+  box.replaceChildren(...[
+    el('div', { class: 'groupHead' }, tile('path', '#3cc4ff'), 'Tour · ' + tour.title),
+    controls,
+    el('h2', {}, tile('stack', '#c9b8db', 'sm'), 'Call stack'),
+    stack,
+    el('h2', {}, tile(groupOf(f.t.group).icon, groupOf(f.t.group).color, 'sm'), `${f.t.name}.${f.m.name}`),
+    f.m.summary ? el('p', { class: 'summary' }, f.m.summary) : null,
+    tour.choice ? el('div', { class: 'choice' }, el('p', {}, 'Derived types override this method. Choose an implementation to step into.'),
+      el('div', { class: 'chips' }, tour.choice.map(o => el('button', { type: 'button', class: 'chip', style: `--c:${cssColor(groupOf(o.t.group).color)}`,
+        onclick: () => pickOverride(o) }, `${o.t.name}.${o.m.name}`)))) : null,
+    el('div', { class: 'calls' }, rows),
+    el('p', { class: 'rel' }, 'Conditional calls may be skipped. Calls in a loop may repeat. Deferred calls run later.'),
+  ].filter(Boolean));
+
+  // Map follows the tour: the current class takes the stage, the class being called glows.
+  if (selected !== f.t.id) { selected = f.t.id; buildList(document.getElementById('search').value); focusOn(f.t.id); }
+  cy.nodes().removeClass('tourNext');
+  const next = f.m.calls[f.idx] && methodById(f.m.calls[f.idx].to);
+  if (next && next.t.id !== f.t.id) cy.nodes().filter(n => (n.data('target') || n.id()) === next.t.id).addClass('tourNext');
+}
+
+// ---------- Flows from source annotations ----------
+const flowById = new Map();
+let showingFlow = false, flowCy, flowPath = [], flowRender = 0;
+let mapButton, flowButton, mapDetails, mapDetailScroll, mapListScroll;
+
+function initFlows(flows) {
+  for (const flow of flows) flowById.set(flow.id, flow);
+  const viewButton = (label, icon, active) => el('button', { type: 'button', class: 'tab',
+    'aria-pressed': String(!active), onclick: () => setFlowView(active) }, el('i', { class: `ph-fill ph-${icon}` }), label);
+  mapButton = viewButton('Map', 'map-trifold', false);
+  flowButton = viewButton('Flows', 'tree-structure', true);
+  document.getElementById('meta').before(el('nav', { class: 'viewTabs', 'aria-label': 'View' }, mapButton, flowButton));
+  document.getElementById('fitFlow').onclick = () => flowCy?.fit(undefined, 28);
+}
+
+function setFlowView(active) {
+  if (showingFlow === active) return;
+  showingFlow = active;
+  const detail = document.getElementById('detail');
+  const aside = document.querySelector('aside');
+  if (active) {
+    mapDetailScroll = detail.scrollTop;
+    mapListScroll = aside.scrollTop;
+    mapDetails = document.createDocumentFragment();
+    mapDetails.append(...detail.childNodes);
+  }
+  document.body.classList.toggle('showFlow', active);
+  document.getElementById('flowView').hidden = !active;
+  document.getElementById('flowList').hidden = !active;
+  mapButton.setAttribute('aria-pressed', String(!active));
+  flowButton.setAttribute('aria-pressed', String(active));
+  if (active) {
+    if (!flowPath.length) {
+      const first = [...flowById.values()].find(flow => flow.listed);
+      if (first) flowPath = [first];
+    }
+    renderFlow();
+  } else {
+    ++flowRender;
+    flowCy?.destroy();
+    flowCy = null;
+    detail.replaceChildren(mapDetails);
+    detail.scrollTop = mapDetailScroll;
+    aside.scrollTop = mapListScroll;
+    cy.resize();
+  }
+}
+
+function renderFlowDetail(flow, step) {
+  const detail = document.getElementById('detail');
+  const t = byId.get(flow.typeId);
+  const targets = (step.calls ?? []).map(id => flowById.get(id)).filter(Boolean);
+  detail.replaceChildren(
+    el('div', { class: 'groupHead' }, tile('tree-structure', '--accent'),
+      typeChip(flow.typeId, `${t?.name ?? flow.typeId}.${flow.method}`, () => { setFlowView(false); select(flow.typeId); })),
+    el('h3', {}, step.label),
+    ...(step.note ? [el('p', { class: 'summary' }, step.note)] : []),
+    el('div', { class: 'rel' }, sourceLink(flow, step.line)),
+    ...(targets.length ? [el('div', { class: 'flowCalls' }, targets.map(target => el('button', {
+      type: 'button', onclick: () => enterFlow(target),
+    }, el('i', { class: 'ph-fill ph-arrow-bend-down-right' }), `Open flow: ${target.title}`)))] : []),
+  );
+  detail.scrollTop = 0;
+}
+
+function enterFlow(flow) {
+  flowPath.push(flow);
+  renderFlow();
+}
+
+function flowElements(flow) {
+  const nodes = [], edges = [];
+  const node = step => {
+    const compact = ['end', 'next', 'break', 'finish'].includes(step.kind);
+    const w = Math.min(300, Math.max(compact ? 72 : 134, textW(step.label) + (step.calls?.length ? 56 : 36)));
+    const h = compact ? 30 : textW(step.label) > w - 36 ? 60 : 42;
+    const id = `step${nodes.length}`;
+    nodes.push({ id, step, width: w, height: h });
+    return id;
+  };
+  const link = (from, destinations, label = '') => {
+    for (const target of destinations) {
+      const text = [label, target.label].filter(Boolean).join(' · ');
+      edges.push({ id: `arrow${edges.length}`, sources: [from], targets: [target.id],
+        labels: text ? [{ text, width: textW(text), height: 15 }] : [], repeat: target.repeat === true });
+    }
+  };
+  const start = node({ kind: 'start', label: flow.title, note: flow.summary, line: flow.line });
+  const finish = node({ kind: 'finish', label: 'End', line: flow.line });
+
+  // Build from the bottom so an empty branch can connect straight to the next step.
+  function sequence(steps, after, loop) {
+    let entry = after;
+    for (let i = steps.length - 1; i >= 0; i--) {
+      const step = steps[i], id = node(step);
+      const next = [{ id }];
+      switch (step.kind) {
+        case 'ask':
+          link(id, sequence(step.yes, entry, loop), 'Yes');
+          link(id, sequence(step.no, entry, loop), 'No');
+          break;
+        case 'loop': {
+          const repeat = [{ id, label: 'repeat', repeat: true }];
+          link(id, sequence(step.body, repeat, { repeat, exit: entry }));
+          link(id, entry, 'when done');
+          break;
+        }
+        case 'end': case 'next': case 'break':
+          link(id, step.kind === 'next' ? loop?.repeat ?? entry : step.kind === 'break' ? loop?.exit ?? entry : [{ id: finish }]);
+          // A transfer followed by more steps was flattened from an unmarked branch.
+          if (i < steps.length - 1) next.push(...entry);
+          break;
+        default:
+          link(id, entry);
+      }
+      entry = next;
+    }
+    return entry;
+  }
+  link(start, sequence(flow.steps, [{ id: finish }]));
+  return { nodes, edges };
+}
+
+async function renderFlow() {
+  const render = ++flowRender;
+  const flow = flowPath.at(-1);
+  const list = document.getElementById('flowList');
+  const trail = document.getElementById('flowTrail');
+  const graph = document.getElementById('flowGraph');
+  const fit = document.getElementById('fitFlow');
+  flowCy?.destroy();
+  flowCy = null;
+  fit.disabled = true;
+  list.replaceChildren(...[...flowById.values()].filter(item => item.listed).map(item => {
+    const selected = item === flowPath[0];
+    const t = byId.get(item.typeId);
+    return el('button', { type: 'button', class: 'typeLink' + (selected ? ' active' : ''),
+      style: `--c:${cssColor(t ? groupOf(t.group).color : '--muted')}`, 'aria-current': selected ? 'true' : 'false',
+      onclick: () => { flowPath = [item]; renderFlow(); } }, item.title, el('small', {}, t?.name ?? item.typeId));
+  }));
+  trail.replaceChildren(...flowPath.flatMap((item, index) => [
+    index ? el('span', { 'aria-hidden': 'true' }, '›') : null,
+    index === flowPath.length - 1 ? el('strong', { 'aria-current': 'page' }, item.title)
+      : el('button', { type: 'button', onclick: () => { flowPath.length = index + 1; renderFlow(); } }, item.title),
+  ].filter(Boolean)));
+  if (!flow) {
+    list.append(el('p', { class: 'empty' }, 'No listed flows on this branch.'));
+    graph.replaceChildren();
+    document.getElementById('detail').replaceChildren();
+    return;
+  }
+
+  const { nodes, edges } = flowElements(flow);
+  renderFlowDetail(flow, nodes[0].step);
+  graph.replaceChildren(el('p', { class: 'empty', role: 'status' }, 'Drawing flow…'));
+  try {
+    const laid = await new ELK().layout({ id: 'flow', layoutOptions: {
+      'elk.algorithm': 'layered', 'elk.direction': 'DOWN', 'elk.edgeRouting': 'ORTHOGONAL',
+      'elk.spacing.nodeNode': '30', 'elk.layered.spacing.nodeNodeBetweenLayers': '46',
+    }, children: nodes.map(({ id, width, height }) => ({ id, width, height })),
+    // "repeat" arrows are laid out pointing down so the loop body sits below its loop box; flipped back after.
+    edges: edges.map(e => e.repeat ? { ...e, sources: e.targets, targets: e.sources } : e) });
+    for (const e of laid.edges) if (e.repeat) {
+      [e.sources, e.targets] = [e.targets, e.sources];
+      const sec = e.sections?.[0];
+      if (sec) [sec.startPoint, sec.endPoint, sec.bendPoints] = [sec.endPoint, sec.startPoint, (sec.bendPoints || []).slice().reverse()];
+    }
+    if (render !== flowRender) return;
+    const positions = new Map(laid.children.map(n => [n.id, { x: n.x, y: n.y, w: n.width, h: n.height }]));
+    const elements = nodes.flatMap(({ id, step, width: w, height: h }) => {
+      const { x, y } = positions.get(id);
+      const position = { x: x + w / 2, y: y + h / 2 };
+      const main = { data: { id, step, w, h, label: step.label, wrap: w - (step.calls?.length ? 48 : 18) },
+        classes: step.kind + (step.calls?.length ? ' hasCalls' : ''), position };
+      if (!step.calls?.length) return [main];
+      return [main, { data: { id: `${id}-enter`, step, w: 22, h: 22, label: '↳', wrap: 20 },
+        classes: 'enter', position: { x: x + w - 14, y: position.y } }];
+    });
+    for (const edge of laid.edges) {
+      const { id, sources: [source], targets: [target], sections, labels, repeat } = edge;
+      const section = source !== target && sections?.[0];
+      elements.push({ data: { id, source, target, label: labels?.[0]?.text ?? '',
+        ...(section ? route(section, positions.get(source), positions.get(target)) : {}) },
+        classes: [section && 'routed', section?.bendPoints?.length && 'bent', repeat && 'repeat'].filter(Boolean).join(' ') });
+    }
+    graph.replaceChildren();
+    flowCy = cytoscape({ container: graph, elements, layout: { name: 'preset' }, style: flowStyle(),
+      autoungrabify: true, wheelSensitivity: 0.25, minZoom: 0.1, maxZoom: 2 });
+    flowCy.fit(undefined, 28);
+    if (flowCy.zoom() < 0.95) { // long flows: keep text readable, start at the top, scroll down
+      const bb = flowCy.elements().boundingBox();
+      flowCy.zoom(0.95);
+      flowCy.pan({ x: graph.clientWidth / 2 - (bb.x1 + bb.w / 2) * 0.95, y: 28 - bb.y1 * 0.95 });
+    }
+    flowCy.on('tap', 'node', e => {
+      const step = e.target.data('step');
+      const target = step.calls?.length === 1 && flowById.get(step.calls[0]);
+      if (e.target.hasClass('enter') && target) enterFlow(target);
+      else renderFlowDetail(flow, step);
+    });
+    fit.disabled = false;
+  } catch (err) {
+    if (render !== flowRender) return;
+    graph.replaceChildren(el('p', { class: 'empty', role: 'alert' }, 'Could not draw the flow.'));
+    console.error(err);
+  }
+}
+
+function flowStyle() {
+  return [
+    { selector: 'node', style: { width: 'data(w)', height: 'data(h)', shape: 'round-rectangle', label: 'data(label)',
+      'font-family': MAP_FONT, 'font-size': 13, 'font-weight': 600, color: '#fff', 'text-valign': 'center',
+      'text-halign': 'center', 'text-wrap': 'wrap', 'text-max-width': 'data(wrap)', 'background-color': '#625a70',
+      'border-width': 1, 'border-color': '#e6dced' } },
+    { selector: 'node.do', style: { shape: 'rectangle', 'background-color': '#7446a8' } },
+    { selector: 'node.ask', style: { 'background-color': '#ff9074', 'border-color': '#ffc0a7', color: '#24102f' } },
+    { selector: 'node.loop', style: { 'background-color': '#167875', 'border-color': '#71dcd1' } },
+    { selector: 'node:selected', style: { 'border-width': 3 } },
+    { selector: 'node.hasCalls', style: { 'text-margin-x': -10 } },
+    { selector: 'node.enter', style: { shape: 'ellipse', 'background-color': '#271235', 'font-size': 16,
+      'z-index-compare': 'manual', 'z-index': 2 } },
+    { selector: 'edge', style: { width: 1.7, 'curve-style': 'bezier', 'line-color': '#c9b8db',
+      'target-arrow-color': '#c9b8db', 'target-arrow-shape': 'triangle', label: 'data(label)', 'font-family': MAP_FONT,
+      'font-size': 12, color: '#f6f0fb', 'text-background-color': '#251331', 'text-background-opacity': 1,
+      'text-background-padding': 3, 'text-background-shape': 'roundrectangle' } },
+    { selector: 'edge.routed', style: { 'curve-style': 'straight', 'source-endpoint': 'data(se)', 'target-endpoint': 'data(te)' } },
+    { selector: 'edge.bent', style: { 'curve-style': 'segments', 'edge-distances': 'endpoints',
+      'segment-distances': 'data(dists)', 'segment-weights': 'data(weights)' } },
+    { selector: 'edge.repeat', style: { 'line-style': 'dashed' } },
+  ];
+}
+
+// ---------- Edit on GitHub and hand out tasks ----------
+const editUrl = t => `https://github.com/${data.repo}/edit/${BRANCH}/${data.sourceRoot}/${t.file}`;
+
+function actionsFor(t, m) {
+  if (!data.repo) return null;
+  const label = m ? `${t.name}.${m.name}` : t.name;
+  const form = el('div', { class: 'taskForm', hidden: '' });
+  const area = el('textarea', { rows: '3', placeholder: m ? `e.g. "Add a check in ${m.name}…"` : `e.g. "Change how ${t.name} loads data…"`, 'aria-label': 'Task description' });
+  const error = el('div', { class: 'formError', role: 'alert' });
+  area.addEventListener('input', () => { error.textContent = ''; });
+  form.append(area, error,
+    el('div', { class: 'tourBar' },
+      el('button', { type: 'button', onclick: () => {
+        const text = area.value.trim();
+        if (!text) { error.textContent = 'Enter a task description first.'; area.focus(); return; }
+        const line = m ? m.line : t.line;
+        const where = `${data.sourceRoot}/${t.file}`;
+        const body = [`**Target:** \`${label}\`${m ? ` (${m.kind})` : ''}`,
+          `**File:** [${t.file}:${line}](https://github.com/${data.repo}/blob/${BRANCH}/${where}#L${line})`, '', '**Request:**', text, '', '_Opened from the code map._'].join('\n');
+        const title = `[Task] ${label}: ${text.split('\n')[0].slice(0, 60)}`;
+        window.open(`https://github.com/${data.repo}/issues/new?labels=gorev&title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`, '_blank', 'noopener');
+      } }, el('i', { class: 'ph-fill ph-paper-plane-tilt' }), 'Open issue on GitHub'),
+      el('span', { class: 'rel' }, 'Issues are visible to anyone with access to the repository.')));
+  const toggle = () => { form.hidden = !form.hidden; if (!form.hidden) area.focus(); };
+  const line = m ? m.line : t.line;
+  const bar = el('div', { class: m ? 'memberActions' : 'tourBar' },
+    el('a', { class: 'btn' + (m ? ' mini' : ''), href: `https://github.com/${data.repo}/blob/${BRANCH}/${data.sourceRoot}/${t.file}#L${line}`, target: '_blank', rel: 'noopener', title: 'View source on GitHub', 'aria-label': 'View source' },
+      el('i', { class: 'ph-fill ph-eye' }), m ? null : 'Source'),
+    el('a', { class: 'btn' + (m ? ' mini' : ''), href: editUrl(t), target: '_blank', rel: 'noopener', title: 'Edit on GitHub', 'aria-label': 'Edit on GitHub' },
+      el('i', { class: 'ph-fill ph-pencil-simple' }), m ? null : 'Edit'),
+    el('button', { type: 'button', class: m ? 'mini' : '', onclick: toggle, title: 'Create task', 'aria-label': 'Create task' },
+      el('i', { class: 'ph-fill ph-clipboard-text' }), m ? null : 'Create task'),
+    m && m.calls?.length ? el('button', { type: 'button', class: 'mini', onclick: () => startTour(t, m), title: 'Start tour here', 'aria-label': 'Start tour here' },
+      el('i', { class: 'ph-fill ph-play' })) : null);
+  return [bar, form];
+}
+
+// Side panels: open/close and drag width, remembered between visits.
+(() => {
+  const main = document.body, save = (k, v) => localStorage.setItem('codemap.' + k, v);
+  const load = k => localStorage.getItem('codemap.' + k);
+  for (const [k, side] of [['lw', 'noLeft'], ['rw', 'noRight']]) {
+    if (load(k)) main.style.setProperty('--' + k, load(k));
+    if (load(side) === '1') document.body.classList.add(side);
+  }
+  const toggle = side => save(side, document.body.classList.toggle(side) ? '1' : '0');
+  document.getElementById('toggleL').onclick = () => toggle('noLeft');
+  document.getElementById('toggleR').onclick = () => toggle('noRight');
+  for (const [id, k, side, dir] of [['gripL', 'lw', 'noLeft', 1], ['gripR', 'rw', 'noRight', -1]]) {
+    const grip = document.getElementById(id);
+    grip.ondblclick = () => toggle(side);
+    grip.onpointerdown = e => {
+      const panel = dir > 0 ? grip.previousElementSibling : grip.nextElementSibling;
+      const x0 = e.clientX, w0 = panel.getBoundingClientRect().width;
+      grip.setPointerCapture(e.pointerId); grip.classList.add('drag');
+      grip.onpointermove = m => {
+        const w = Math.max(180, Math.min(window.innerWidth * .6, w0 + (m.clientX - x0) * dir));
+        main.style.setProperty('--' + k, w + 'px');
+      };
+      grip.onpointerup = () => {
+        grip.onpointermove = grip.onpointerup = null; grip.classList.remove('drag');
+        save(k, main.style.getPropertyValue('--' + k));
+      };
+    };
+  }
+  // The map only refits itself on window resize, so tell it when its box changes.
+  new ResizeObserver(() => { cy?.resize(); flowCy?.resize(); }).observe(document.getElementById('graphWrap'));
+})();
+</script>
+</body>
+</html>

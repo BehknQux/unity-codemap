@@ -1,0 +1,97 @@
+name: Unity code map
+description: Draws an interactive map of a Unity project's C# code and publishes it to GitHub Pages.
+branding:
+  icon: map
+  color: purple
+
+inputs:
+  source:
+    description: Folder with the C# scripts, relative to the repository root.
+    default: Assets/Scripts
+  config:
+    description: Optional settings file (title, folder groups), relative to the repository root.
+    default: .codemap.json
+  all-branches:
+    description: Draw one map per branch (with a branch picker) instead of only the current branch.
+    default: "true"
+  deploy:
+    description: Publish to GitHub Pages. Set to "false" to only build the site into _site.
+    default: "true"
+
+outputs:
+  page_url:
+    description: Address of the published map.
+    value: ${{ steps.deployment.outputs.page_url }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: "8.0.x"
+
+    - name: Build the map
+      shell: bash
+      env:
+        SOURCE: ${{ inputs.source }}
+        CONFIG: ${{ inputs.config }}
+        ALL_BRANCHES: ${{ inputs.all-branches }}
+        TOOL: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        SOURCE="${SOURCE%/}"
+        WORK="$RUNNER_TEMP/codemap"
+        SITE="$GITHUB_WORKSPACE/_site"
+        rm -rf "$SITE" && mkdir -p "$SITE/branches"
+        cp "$TOOL"/site/* "$SITE/"
+        if [ -f "$CONFIG" ]; then cp "$CONFIG" "$SITE/config.json"; fi
+        dotnet build "$TOOL/src" -c Release -v q -o "$WORK/bin"
+
+        if [ "$ALL_BRANCHES" = "true" ]; then
+          git fetch --prune origin '+refs/heads/*:refs/remotes/origin/*' || true
+        fi
+        current="$(git rev-parse --abbrev-ref HEAD)"
+        default="$(git remote show origin 2>/dev/null | sed -n 's/.*HEAD branch: //p')"
+        default="${default:-$current}"
+        if [ "$ALL_BRANCHES" = "true" ]; then
+          # default branch first, then the rest by latest commit
+          refs="origin/$default $(git for-each-ref --sort=-committerdate --format='%(refname:short)' refs/remotes/origin | grep -vx -e origin -e origin/HEAD -e "origin/$default" || true)"
+        else
+          refs="HEAD"
+        fi
+
+        echo '[' > "$SITE/branches.json"
+        sep=''
+        for ref in $refs; do
+          git cat-file -e "$ref:$SOURCE" 2>/dev/null || continue
+          name="${ref#origin/}"; [ "$ref" = HEAD ] && name="$current"
+          file="branches/${name//\//--}.json"
+          rm -rf "$WORK/src" "$WORK/prev" && mkdir -p "$WORK/src" "$WORK/prev"
+          git archive "$ref" "$SOURCE" | tar -x -C "$WORK/src"
+          change="$(git log -1 --format=%H "$ref" -- "$SOURCE")"
+          git archive "$change^" "$SOURCE" 2>/dev/null | tar -x -C "$WORK/prev" || true
+          # run from the copy so the map records "$SOURCE" as its path (used in GitHub links)
+          (cd "$WORK/src" && \
+            GITHUB_SHA="$(git -C "$GITHUB_WORKSPACE" rev-parse "$ref")" \
+            CHANGE_SHA="$change" \
+            CHANGE_MSG="$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s "$change")" \
+            CHANGE_DATE="$(git -C "$GITHUB_WORKSPACE" log -1 --format=%cI "$change")" \
+            dotnet "$WORK/bin/CodeMap.dll" "$SOURCE" "$SITE/$file" "$WORK/prev/$SOURCE")
+          printf '%s{"name":"%s","file":"%s"}\n' "$sep" "$name" "$file" >> "$SITE/branches.json"
+          [ -z "$sep" ] && cp "$SITE/$file" "$SITE/codemap.json"
+          sep=','
+        done
+        echo ']' >> "$SITE/branches.json"
+        if [ -z "$sep" ]; then
+          echo "::error::No C# code found in '$SOURCE'. Set the 'source' input to your scripts folder."
+          exit 1
+        fi
+
+    - if: inputs.deploy == 'true'
+      uses: actions/upload-pages-artifact@v3
+      with:
+        path: _site
+
+    - if: inputs.deploy == 'true'
+      id: deployment
+      uses: actions/deploy-pages@v4
