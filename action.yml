@@ -21,7 +21,7 @@ inputs:
 outputs:
   page_url:
     description: Address of the published map.
-    value: ${{ steps.deployment.outputs.page_url }}
+    value: ${{ steps.deployment.outputs.page_url || steps.retry.outputs.page_url }}
 
 runs:
   using: composite
@@ -92,6 +92,16 @@ runs:
       with:
         path: _site
 
+    # GitHub sometimes cannot find the just-uploaded site yet; wait and try once more.
     - if: inputs.deploy == 'true'
       id: deployment
+      continue-on-error: true
+      uses: actions/deploy-pages@v4
+
+    - if: inputs.deploy == 'true' && steps.deployment.outcome == 'failure'
+      shell: bash
+      run: sleep 30
+
+    - if: inputs.deploy == 'true' && steps.deployment.outcome == 'failure'
+      id: retry
       uses: actions/deploy-pages@v4
