@@ -232,7 +232,7 @@ void AddFlow(BaseMethodDeclarationSyntax method, IMethodSymbol symbol, SemanticM
 {
     var tag = Documentation(symbol)?.Descendants().FirstOrDefault(e => e.Name.LocalName is "flow" or "akış");
     var steps = ReadSteps(method.Body);
-    if (tag == null && !steps.Any(s => s.kind is "do" or "ask" or "loop")) return;
+    if (tag == null && !HasMarked(steps)) return;
     flows.Add((symbol, new
     {
         id = FlowId(symbol), title = tag?.Value.Trim() ?? name, typeId, method = name, file,
@@ -303,17 +303,56 @@ void AddFlow(BaseMethodDeclarationSyntax method, IMethodSymbol symbol, SemanticM
                 }
             }
             AddTransfer(statement, result);
-            if (statement is IfStatementSyntax)
+            // Unmarked ifs and loops still show, as draft boxes named from the code itself.
+            if (statement is IfStatementSyntax plain)
             {
-                // An unmarked if is a hidden condition: its return/continue/break would read as unconditional.
-                var inner = new List<FlowStep>();
-                foreach (var child in node.ChildNodes()) Visit(child, inner);
-                result.AddRange(inner.Where(s => s.kind is not ("end" or "next" or "break")));
+                var yes = ReadSteps(plain.Statement);
+                var no = ReadSteps(plain.Else?.Statement);
+                if (yes.Count + no.Count > 0)
+                    result.Add(new("ask", Readable(plain.Condition) + "?", "", Line(statement))
+                        { yes = yes, no = no, draft = true, uses = Uses(Targets(plain.Condition)) });
+                return;
+            }
+            var (loopLabel, plainBody) = statement switch
+            {
+                CommonForEachStatementSyntax f => ($"Each {Readable(f is ForEachStatementSyntax e ? e.Identifier.Text : "item")} in {Readable(f.Expression)}", f.Statement),
+                ForStatementSyntax f => (f.Condition == null ? "Repeat" : $"Repeat while {Readable(f.Condition)}", f.Statement),
+                WhileStatementSyntax w => ($"While {Readable(w.Condition)}", w.Statement),
+                DoStatementSyntax d => ($"Repeat while {Readable(d.Condition)}", d.Statement),
+                _ => (null, null),
+            };
+            if (plainBody != null)
+            {
+                var body = ReadSteps(plainBody);
+                if (body.Count > 0) result.Add(new("loop", loopLabel, "", Line(statement)) { body = body, draft = true });
                 return;
             }
         }
         foreach (var child in node.ChildNodes()) Visit(child, result);
     }
+}
+
+static bool HasMarked(List<FlowStep> steps) => steps != null && steps.Any(s =>
+    (s.kind is "do" or "ask" or "loop" && s.draft != true) || HasMarked(s.yes) || HasMarked(s.no) || HasMarked(s.body));
+
+// Code turned into words for a draft box: hasTarget != hadTarget -> "Has Target ≠ Had Target".
+static string Readable(object code)
+{
+    var text = Regex.Replace(code.ToString(), @"\s+", " ").Replace("this.", "");
+    foreach (var (op, word) in new[] { ("&&", " and "), ("||", " or "), ("!=", " ≠ "), ("==", " = "), (">=", " ≥ "), ("<=", " ≤ "), ("=>", " → ") })
+        text = text.Replace(op, word);
+    text = Regex.Replace(text, @"!(?=\S)", "not ");
+    text = Regex.Replace(text, @"\b[A-Za-z_][A-Za-z0-9_]*\b", m =>
+    {
+        var word = m.Value.TrimStart('_');
+        if (word.StartsWith("m_")) word = word[2..];
+        if (word is "and" or "or" or "not" or "is" or "in" or "new" or "var" or "true" or "false" or "default") return word;
+        if (word == "null") return "nothing";
+        word = Regex.Replace(word, @"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|_", " ");
+        return word.Length == 0 ? m.Value : char.ToUpperInvariant(word[0]) + word[1..];
+    });
+    text = Regex.Replace(Regex.Replace(text, @"\s*(?<![0-9])\.(?![0-9])\s*", " › "), @"\s+", " ").Trim();
+    return text.Length > 70 ? text[..69] + "…" : text;
 }
 
 Match FlowMarker(StatementSyntax statement)
@@ -566,4 +605,6 @@ sealed record FlowStep(string kind, string label, string note, int line)
     public List<FlowStep> no { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<FlowStep> body { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? draft { get; init; }
 }

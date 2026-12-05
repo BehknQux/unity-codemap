@@ -1086,6 +1086,7 @@ function renderFlowDetail(flow, step, key, writing = false) {
     el('div', { class: 'groupHead' }, tile('tree-structure', '--accent'),
       typeChip(flow.typeId, `${t?.name ?? flow.typeId}.${flow.method}`, () => { setFlowView(false); select(flow.typeId); })),
     el('h3', {}, step.label),
+    ...(step.draft ? [el('p', { class: 'summary' }, 'Draft: this box is named from the code itself. A comment above this line in the code gives it a proper name.')] : []),
     ...(step.note && !usedMembers(step).some(([, m]) => m.summary === step.note) ? [el('p', { class: 'summary' }, step.note)] : []),
     el('div', { class: 'rel' }, sourceLink(flow, step.line)),
     ...(targets.length ? [el('div', { class: 'flowCalls' }, targets.map(target => el('button', {
@@ -1362,7 +1363,7 @@ async function renderFlow() {
       const { x, y } = positions.get(id);
       const position = { x: x + w / 2, y: y + h / 2 };
       const main = { data: { id, step, key, w, h, label: step.label, wrap: w - (step.calls?.length ? 48 : 18) },
-        classes: step.kind + (step.calls?.length ? ' hasCalls' : ''), position, grabbable: false };
+        classes: step.kind + (step.calls?.length ? ' hasCalls' : '') + (step.draft ? ' draft' : ''), position, grabbable: false };
       if (!step.calls?.length) return [main];
       return [main, { data: { id: `${id}-enter`, step, key, w: 22, h: 22, label: '↳', wrap: 20 },
         classes: 'enter', position: { x: x + w - 14, y: position.y }, grabbable: false }];
@@ -1424,6 +1425,9 @@ function flowStyle() {
     { selector: 'node.do', style: { shape: 'rectangle', 'background-color': '#7446a8' } },
     { selector: 'node.ask', style: { 'background-color': '#ff9074', 'border-color': '#ffc0a7', color: '#24102f' } },
     { selector: 'node.loop', style: { 'background-color': '#167875', 'border-color': '#71dcd1' } },
+    // Unmarked ifs and loops: named from the code, no comment yet.
+    { selector: 'node.draft', style: { 'background-color': '#4a4452', 'border-color': '#a89fb3', 'border-style': 'dashed', 'border-width': 1.5,
+      color: '#e6dced', 'font-weight': 500 } },
     { selector: 'node:selected', style: { 'border-width': 3 } },
     { selector: 'node.hasCalls', style: { 'text-margin-x': -10 } },
     { selector: 'node.enter', style: { shape: 'ellipse', 'background-color': '#271235', 'font-size': 16,
