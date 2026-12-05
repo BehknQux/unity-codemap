@@ -1093,7 +1093,7 @@ function renderFlowDetail(flow, step, key, writing = false) {
     }, el('i', { class: 'ph-fill ph-arrow-bend-down-right' }), `Open flow: ${target.title}`)))] : []),
     ...(writing ? [] : usedMembers(step).map(([owner, m]) => el('div', { class: 'flowUses' },
       el('h2', {}, typeChip(owner.id, `${owner.name}.${m.name}`)), renderMember(owner, m)))),
-    ...(writing ? [] : [feedbackSection(flow, step.kind === 'start' ? { on: 'flow', line: flow.line } : { on: 'step', label: step.label, line: step.line })]),
+    ...(writing ? [] : [feedbackSection(flow, step.kind === 'start' ? { on: 'flow', key, line: flow.line } : { on: 'step', key, label: step.label, line: step.line })]),
     notesSection(flow, { on: 'step', key, label: step.label }, writing),
   );
   detail.scrollTop = 0;
@@ -1112,7 +1112,7 @@ function renderArrowDetail(flow, edge, writing = false) {
     el('div', { class: 'groupHead' }, tile('arrow-right', '--accent'), 'Arrow'),
     el('h3', {}, `${from} → ${to}`),
     el('p', { class: 'summary' }, meaning),
-    ...(writing ? [] : [feedbackSection(flow, { on: 'arrow', label: `${from} → ${to}` + (kind ? ` (${kind})` : ''), line: edge.source().data('step').line })]),
+    ...(writing ? [] : [feedbackSection(flow, { on: 'arrow', key: edge.data('key'), label: `${from} → ${to}` + (kind ? ` (${kind})` : ''), line: edge.source().data('step').line })]),
     notesSection(flow, { on: 'arrow', key: edge.data('key'), label: `${from} → ${to}` }, writing));
 }
 
@@ -1131,7 +1131,7 @@ const noteHeight = text => 14 + 16 * text.split('\n')
 
 function drawNotes(flow) {
   if (!flowCy) return;
-  flowCy.remove('.note, .noteAnchor');
+  flowCy.remove('.note, .noteAnchor, .promptNote');
   const stacked = new Map();
   for (const n of allNotes()) {
     if (n.flow !== flow.id || !n.shown) continue;
@@ -1149,6 +1149,23 @@ function drawNotes(flow) {
     flowCy.add({ data: { id: `note-${n.id}`, note: n, base, label: n.text, w: NOTE_W, h: noteHeight(n.text), wrap: NOTE_W - 18 },
       classes: 'note', position: { x: base.x + offset.x, y: base.y + offset.y } });
     if (anchor) flowCy.add({ data: { id: `link-${n.id}`, source: `note-${n.id}`, target: anchor, label: '' }, classes: 'noteLink' });
+  }
+  // Items waiting in the prompt show on the left of what they are about, until they leave the prompt.
+  for (const p of allPrompt()) {
+    const t = p.target;
+    if (t.flow !== flow.id) continue;
+    const target = flowCy.elements(t.on === 'arrow' ? 'edge' : 'node').filter(x => x.data('key') === t.key && !x.hasClass('enter'))[0];
+    if (!target) continue;
+    const base = target.isEdge() ? target.midpoint() : target.position();
+    const below = stacked.get('prompt:' + t.key) ?? 0;
+    stacked.set('prompt:' + t.key, below + 1);
+    const anchor = target.isEdge() ? flowCy.add({ data: { id: `panchor-${p.id}`, w: 2, h: 2, label: '' }, classes: 'noteAnchor',
+      position: base, grabbable: false, selectable: false }).id() : target.id();
+    const label = `${FEEDBACK[p.kind].label}: ${p.topic === 'other' ? p.custom : FEEDBACK[p.kind].topics[p.topic][0]}` + (p.text ? `
+${p.text}` : '');
+    flowCy.add({ data: { id: `prompt-${p.id}`, label, w: NOTE_W, h: noteHeight(label), wrap: NOTE_W - 18 }, classes: 'promptNote',
+      position: { x: base.x - (target.isEdge() ? 30 : target.data('w') / 2) - NOTE_W / 2 - 30, y: base.y + below * 60 } });
+    flowCy.add({ data: { id: `plink-${p.id}`, source: `prompt-${p.id}`, target: anchor, label: '' }, classes: 'noteLink promptLink' });
   }
 }
 
@@ -1369,6 +1386,7 @@ async function renderFlow() {
     }
     flowCy.on('tap', 'node', e => {
       if (e.target.hasClass('noteAnchor')) return;
+      if (e.target.hasClass('promptNote')) return showPrompt();
       if (e.target.hasClass('note')) return renderNotesPanel(flow, e.target.data('note'));
       const step = e.target.data('step');
       const target = step.calls?.length === 1 && flowById.get(step.calls[0]);
@@ -1382,7 +1400,7 @@ async function renderFlow() {
       if (t === flowCy) renderNotesPanel(flow, null, { on: 'free', key: '', label: 'a spot on the chart', x: e.position.x, y: e.position.y });
       else if (t.hasClass('note')) renderNotesPanel(flow, t.data('note'));
       else if (t.isEdge()) { if (!t.hasClass('noteLink')) renderArrowDetail(flow, t, true); }
-      else if (!t.hasClass('noteAnchor')) renderFlowDetail(flow, t.data('step'), t.data('key'), true);
+      else if (t.data('step')) renderFlowDetail(flow, t.data('step'), t.data('key'), true);
     });
     flowCy.on('dragfree', 'node.note', e => {
       const n = e.target.data('note'), base = e.target.data('base'), p = e.target.position();
@@ -1424,8 +1442,11 @@ function flowStyle() {
     { selector: 'node.note', style: { shape: 'round-rectangle', 'background-color': '#ffe48a', 'border-color': '#b8901c',
       color: '#24102f', 'font-size': 12, 'font-weight': 500, 'text-justification': 'left', 'z-index-compare': 'manual', 'z-index': 3 } },
     { selector: 'node.noteAnchor', style: { 'background-opacity': 0, 'border-width': 0 } },
+    { selector: 'node.promptNote', style: { shape: 'round-rectangle', 'background-color': '#ffb3dd', 'border-color': '#ff4fa3', 'border-style': 'dashed',
+      'border-width': 2, color: '#24102f', 'font-size': 12, 'font-weight': 500, 'text-justification': 'left', 'z-index-compare': 'manual', 'z-index': 3 } },
     { selector: 'edge.noteLink', style: { width: 1.2, 'line-style': 'dotted', 'line-color': '#ffe48a', 'target-arrow-shape': 'none',
       'curve-style': 'straight' } },
+    { selector: 'edge.promptLink', style: { 'line-color': '#ff4fa3' } },
   ];
 }
 
@@ -1454,7 +1475,7 @@ const FEEDBACK = {
 let promptItems, updatePromptBar = () => {};
 const promptStore = () => 'codemap.prompt.' + (data.repo || location.pathname);
 const allPrompt = () => promptItems ??= JSON.parse(localStorage.getItem(promptStore()) || '[]');
-const savePrompt = () => { localStorage.setItem(promptStore(), JSON.stringify(allPrompt())); updatePromptBar(); };
+const savePrompt = () => { localStorage.setItem(promptStore(), JSON.stringify(allPrompt())); updatePromptBar(); if (showingFlow) drawNotes(flowPath.at(-1)); };
 
 function targetText({ on, label, flowTitle, where }) {
   if (on === 'flow') return `the whole flow “${flowTitle}” (${where})`;
@@ -1480,7 +1501,7 @@ function buildPrompt() {
 
 function feedbackSection(flow, target) {
   const t = byId.get(flow.typeId);
-  const full = { ...target, flowTitle: flow.title, where: `${t?.name ?? flow.typeId}.${flow.method}, ${flow.file}:${target.line ?? flow.line}` };
+  const full = { ...target, flow: flow.id, flowTitle: flow.title, where: `${t?.name ?? flow.typeId}.${flow.method}, ${flow.file}:${target.line ?? flow.line}` };
   const kind = el('select', { 'aria-label': 'Kind of feedback' }, Object.entries(FEEDBACK).map(([k, v]) => el('option', { value: k }, v.label)));
   const topic = el('select', { 'aria-label': 'Topic' });
   const custom = el('input', { type: 'text', placeholder: 'Your own topic', 'aria-label': 'Your own topic', hidden: '' });
