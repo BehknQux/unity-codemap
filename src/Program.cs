@@ -358,8 +358,10 @@ static string Readable(object code)
 Match FlowMarker(StatementSyntax statement)
 {
     var source = statement.SyntaxTree.GetText();
-    var previousLine = source.Lines.GetLineFromPosition(statement.SpanStart).LineNumber - 1;
-    foreach (var trivia in statement.GetLeadingTrivia().Reverse())
+    // An else-if's comment sits above the "else".
+    SyntaxNode anchor = statement.Parent is ElseClauseSyntax elseClause ? elseClause : statement;
+    var previousLine = source.Lines.GetLineFromPosition(anchor.SpanStart).LineNumber - 1;
+    foreach (var trivia in anchor.GetLeadingTrivia().Reverse())
     {
         if (!trivia.IsKind(SyntaxKind.SingleLineCommentTrivia)) continue;
         var line = source.Lines.GetLineFromPosition(trivia.SpanStart);

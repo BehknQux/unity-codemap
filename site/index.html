@@ -1243,6 +1243,15 @@ function enterFlow(flow) {
   renderFlow();
 }
 
+// Draft boxes (unmarked ifs and loops) are left out: their inner steps run in line, minus their own exits.
+function plainSteps(steps) {
+  return (steps ?? []).flatMap(step => {
+    if (!step.draft) return [{ ...step, yes: step.yes && plainSteps(step.yes), no: step.no && plainSteps(step.no), body: step.body && plainSteps(step.body) }];
+    return plainSteps([...(step.yes ?? []), ...(step.no ?? []), ...(step.body ?? [])])
+      .filter(s => !['end', 'next', 'break'].includes(s.kind));
+  });
+}
+
 function flowElements(flow) {
   const nodes = [], edges = [], keyOf = new Map(), seen = new Map();
   const node = step => {
@@ -1299,7 +1308,7 @@ function flowElements(flow) {
     }
     return entry;
   }
-  link(start, sequence(flow.steps, [{ id: finish }]));
+  link(start, sequence(plainSteps(flow.steps), [{ id: finish }]));
   return { nodes, edges };
 }
 
