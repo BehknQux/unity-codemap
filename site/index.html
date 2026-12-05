@@ -138,6 +138,17 @@ body.noRight main { --rw: 0px; } body.noRight #detail, body.noRight #gripR { dis
 .flowGroupHead small { color: var(--muted); font-weight: 400; text-transform: none; letter-spacing: 0; font-size: 12px; }
 .flowUses { margin-top: 14px; }
 .notes { margin-top: 10px; }
+.feedback select, .feedback input[type=text], .feedback textarea, #promptDialog textarea { width: 100%; font: inherit; font-size: 14px; color: var(--text);
+  background: rgba(0, 0, 0, .25); border: 1px solid rgba(255, 255, 255, .28); border-radius: 4px; padding: 6px 8px; margin-top: 6px; }
+.feedback textarea { resize: vertical; }
+.feedback select option { background: #2b0a3d; }
+.fbRow { display: flex; gap: 6px; }
+#promptBar { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px 8px 14px; background: #2b0a3d; border: 1px solid var(--accent); border-radius: 8px; font-weight: 600; box-shadow: 0 6px 24px rgba(0, 0, 0, .5); }
+#promptBar[hidden] { display: none; }
+#promptDialog { width: min(760px, 92vw); max-height: 86vh; background: #1d0a2c; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 6px 18px 12px; }
+#promptDialog::backdrop { background: rgba(0, 0, 0, .6); }
+#promptDialog textarea { font: 13px/1.5 ui-monospace, "Cascadia Code", Consolas, monospace; resize: vertical; }
 .noteRow { display: flex; gap: 8px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .noteRow.here { background: rgba(255, 228, 138, .1); border-left: 3px solid #ffe48a; padding-left: 6px; }
 .noteRow input.sw { margin-top: 6px; }
@@ -1023,6 +1034,7 @@ let showingFlow = false, flowCy, flowPath = [], flowRender = 0;
 let mapButton, flowButton, mapDetails, mapDetailScroll, mapListScroll;
 
 function initFlows(flows) {
+  initPrompt();
   for (const flow of flows) flowById.set(flow.id, flow);
   const viewButton = (label, icon, active) => el('button', { type: 'button', class: 'tab',
     'aria-pressed': String(!active), onclick: () => setFlowView(active) }, el('i', { class: `ph-fill ph-${icon}` }), label);
@@ -1081,6 +1093,7 @@ function renderFlowDetail(flow, step, key, writing = false) {
     }, el('i', { class: 'ph-fill ph-arrow-bend-down-right' }), `Open flow: ${target.title}`)))] : []),
     ...(writing ? [] : usedMembers(step).map(([owner, m]) => el('div', { class: 'flowUses' },
       el('h2', {}, typeChip(owner.id, `${owner.name}.${m.name}`)), renderMember(owner, m)))),
+    ...(writing ? [] : [feedbackSection(flow, step.kind === 'start' ? { on: 'flow', line: flow.line } : { on: 'step', label: step.label, line: step.line })]),
     notesSection(flow, { on: 'step', key, label: step.label }, writing),
   );
   detail.scrollTop = 0;
@@ -1099,6 +1112,7 @@ function renderArrowDetail(flow, edge, writing = false) {
     el('div', { class: 'groupHead' }, tile('arrow-right', '--accent'), 'Arrow'),
     el('h3', {}, `${from} → ${to}`),
     el('p', { class: 'summary' }, meaning),
+    ...(writing ? [] : [feedbackSection(flow, { on: 'arrow', label: `${from} → ${to}` + (kind ? ` (${kind})` : ''), line: edge.source().data('step').line })]),
     notesSection(flow, { on: 'arrow', key: edge.data('key'), label: `${from} → ${to}` }, writing));
 }
 
@@ -1413,6 +1427,125 @@ function flowStyle() {
     { selector: 'edge.noteLink', style: { width: 1.2, 'line-style': 'dotted', 'line-color': '#ffe48a', 'target-arrow-shape': 'none',
       'curve-style': 'straight' } },
   ];
+}
+
+// ---------- Prompt builder: feedback on flows, gathered into one prompt to paste into a chat ----------
+const cap = s => s[0].toUpperCase() + s.slice(1);
+// Kind → its topics; each topic is [menu text, sentence for the prompt given the target's description].
+const FEEDBACK = {
+  question: { label: 'Question', plural: 'Questions', topics: {
+    why: ['Why is it like this?', t => `Why is ${t} built this way?`],
+    what: ['What does it do?', t => `What does ${t} do, and when does it run?`],
+    game: ['How does it look in the game?', t => `What does ${t} look like in the game?`],
+    better: ['Is there a better way?', t => `Is there a better way to do ${t}?`] } },
+  change: { label: 'Design change', plural: 'Design changes', topics: {
+    change: ['Change how it works', t => `Change how ${t} works.`],
+    split: ['Split it out on its own', t => `Split ${t} out into its own step or action.`],
+    merge: ['Merge it with another step', t => `Merge ${t} with another step.`],
+    move: ['Move it elsewhere in the flow', t => `Move ${t} to a different place in the flow.`],
+    remove: ['Remove it', t => `Remove ${t}.`] } },
+  problem: { label: 'Problem', plural: 'Problems', topics: {
+    wrong: ['Behaves wrongly', t => `${cap(t)} seems to behave wrongly.`],
+    mismatch: ['Chart does not match the code', t => `The chart for ${t} does not match what the code does.`] } },
+  chart: { label: 'Chart wording', plural: 'Chart wording', topics: {
+    unclear: ['Label is unclear', t => `The label of ${t} is hard to understand; reword it.`],
+    explain: ['Needs more explanation', t => `Add more explanation to ${t} in the chart.`] } },
+};
+let promptItems, updatePromptBar = () => {};
+const promptStore = () => 'codemap.prompt.' + (data.repo || location.pathname);
+const allPrompt = () => promptItems ??= JSON.parse(localStorage.getItem(promptStore()) || '[]');
+const savePrompt = () => { localStorage.setItem(promptStore(), JSON.stringify(allPrompt())); updatePromptBar(); };
+
+function targetText({ on, label, flowTitle, where }) {
+  if (on === 'flow') return `the whole flow “${flowTitle}” (${where})`;
+  return `the ${on === 'arrow' ? 'arrow' : 'box'} “${label}” in the flow “${flowTitle}” (${where})`;
+}
+
+function promptSentence(item) {
+  const kind = FEEDBACK[item.kind], t = targetText(item.target);
+  return item.topic === 'other' ? `${kind.label} about ${t}, on: ${item.custom}.` : kind.topics[item.topic][1](t);
+}
+
+function buildPrompt() {
+  const items = allPrompt();
+  const source = data.repo ? ` (${data.repo}, branch ${BRANCH}${data.commit ? `, commit ${data.commit.slice(0, 7)}` : ''})` : '';
+  let n = 0;
+  const parts = Object.entries(FEEDBACK).map(([k, kind]) => [kind, items.filter(i => i.kind === k)]).filter(([, list]) => list.length)
+    .map(([kind, list]) => `${kind.plural}:\n` + list.map(i => `${++n}. ${promptSentence(i)}` + (i.text ? `\n   ${i.text.replace(/\n/g, '\n   ')}` : '')).join('\n'));
+  const changes = items.some(i => i.kind !== 'question');
+  return [`Feedback on the flowcharts of the code map "${document.title}"${source}.`, ...parts,
+    changes ? 'Answer the questions first. For each change, explain what it would change and wait for my OK before editing any code.'
+      : 'Please answer these questions.'].join('\n\n');
+}
+
+function feedbackSection(flow, target) {
+  const t = byId.get(flow.typeId);
+  const full = { ...target, flowTitle: flow.title, where: `${t?.name ?? flow.typeId}.${flow.method}, ${flow.file}:${target.line ?? flow.line}` };
+  const kind = el('select', { 'aria-label': 'Kind of feedback' }, Object.entries(FEEDBACK).map(([k, v]) => el('option', { value: k }, v.label)));
+  const topic = el('select', { 'aria-label': 'Topic' });
+  const custom = el('input', { type: 'text', placeholder: 'Your own topic', 'aria-label': 'Your own topic', hidden: '' });
+  const text = el('textarea', { rows: '2', placeholder: 'Details (optional)', 'aria-label': 'Details' });
+  const error = el('div', { class: 'formError', role: 'alert' });
+  const fillTopics = () => {
+    topic.replaceChildren(...Object.entries(FEEDBACK[kind.value].topics).map(([k, [label]]) => el('option', { value: k }, label)),
+      el('option', { value: 'other' }, 'Other, I write the topic…'));
+    custom.hidden = true;
+  };
+  kind.onchange = fillTopics;
+  topic.onchange = () => { custom.hidden = topic.value !== 'other'; if (!custom.hidden) custom.focus(); };
+  custom.oninput = () => { error.textContent = ''; };
+  fillTopics();
+  const add = el('button', { type: 'button', onclick: () => {
+    const own = custom.value.trim();
+    if (topic.value === 'other' && !own) { error.textContent = 'Write your topic first.'; custom.focus(); return; }
+    allPrompt().push({ id: Date.now().toString(36), kind: kind.value, topic: topic.value, custom: own, text: text.value.trim(), target: full });
+    savePrompt();
+    text.value = custom.value = '';
+    add.lastChild.textContent = 'Added';
+    setTimeout(() => { add.lastChild.textContent = 'Add to prompt'; }, 1200);
+  } }, el('i', { class: 'ph-fill ph-chat-centered-text' }), el('span', {}, 'Add to prompt'));
+  return el('div', { class: 'notes feedback' },
+    el('h2', {}, el('i', { class: 'ph-fill ph-chat-centered-text' }), 'Feedback for the prompt'),
+    el('div', { class: 'rel' }, 'About ', el('strong', {}, target.on === 'flow' ? `the whole flow “${flow.title}”` : target.label)),
+    el('div', { class: 'fbRow' }, kind, topic), custom, text, error, el('div', { class: 'tourBar' }, add));
+}
+
+function initPrompt() {
+  const count = el('span');
+  const bar = el('div', { id: 'promptBar', hidden: '' }, el('i', { class: 'ph-fill ph-chat-centered-text' }), count,
+    el('button', { type: 'button', onclick: () => showPrompt() }, el('i', { class: 'ph-fill ph-eye' }), 'View prompt'));
+  document.body.append(bar, el('dialog', { id: 'promptDialog', 'aria-label': 'Prompt' }));
+  updatePromptBar = () => {
+    const n = allPrompt().length;
+    bar.hidden = !n;
+    count.textContent = `Prompt · ${n} ${n === 1 ? 'item' : 'items'}`;
+  };
+  updatePromptBar();
+}
+
+function showPrompt() {
+  const dialog = document.getElementById('promptDialog');
+  const out = el('textarea', { readonly: '', rows: '14', 'aria-label': 'Prompt text' }, buildPrompt());
+  const copy = el('button', { type: 'button', onclick: async () => {
+    try { await navigator.clipboard.writeText(out.value); } catch { out.select(); document.execCommand('copy'); }
+    copy.lastChild.textContent = 'Copied';
+  } }, el('i', { class: 'ph-fill ph-copy' }), el('span', {}, 'Copy'));
+  dialog.replaceChildren(
+    el('h2', {}, el('i', { class: 'ph-fill ph-chat-centered-text' }), 'Prompt'),
+    ...allPrompt().map(item => el('div', { class: 'noteRow' },
+      el('div', { class: 'noteBody' }, `${FEEDBACK[item.kind].label} · ${item.topic === 'other' ? item.custom : FEEDBACK[item.kind].topics[item.topic][0]}`,
+        el('small', {}, item.target.on === 'flow' ? `Whole flow: ${item.target.flowTitle}` : `${item.target.flowTitle} › ${item.target.label}`)),
+      el('button', { type: 'button', class: 'mini', title: 'Remove from prompt', 'aria-label': 'Remove from prompt', onclick: () => {
+        promptItems = allPrompt().filter(x => x !== item);
+        savePrompt();
+        if (promptItems.length) showPrompt(); else dialog.close();
+      } }, el('i', { class: 'ph-fill ph-trash' })))),
+    out,
+    el('div', { class: 'tourBar' }, copy,
+      el('button', { type: 'button', onclick: () => { if (confirm('Remove every item from the prompt?')) { promptItems = []; savePrompt(); dialog.close(); } } },
+        el('i', { class: 'ph-fill ph-trash' }), 'Clear all'),
+      el('button', { type: 'button', onclick: () => dialog.close() }, 'Close')));
+  if (!dialog.open) dialog.showModal();
 }
 
 // ---------- Edit on GitHub and hand out tasks ----------
