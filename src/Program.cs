@@ -246,6 +246,23 @@ void AddFlow(BaseMethodDeclarationSyntax method, IMethodSymbol symbol, SemanticM
         return result;
     }
 
+    IMethodSymbol[] Targets(SyntaxNode node) => node.DescendantNodesAndSelf(n => n is not (AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax))
+        .OfType<InvocationExpressionSyntax>()
+        .OrderBy(i => i.Span.End)
+        .Select(i => model.GetSymbolInfo(i))
+        .Select(info => info.Symbol ?? info.CandidateSymbols.FirstOrDefault())
+        .OfType<IMethodSymbol>()
+        .Select(m => m.ReducedFrom ?? m).ToArray();
+
+    // Our own methods a step runs, as "Type.Member" keys, so the page can show their descriptions.
+    string[] Uses(IMethodSymbol[] targets)
+    {
+        var keys = targets.Where(m => IsOurs(m.ContainingType))
+            .Select(m => $"{Id(m.ContainingType)}.{(m.MethodKind == MethodKind.Constructor ? m.ContainingType.Name : m.Name)}")
+            .Distinct().ToArray();
+        return keys.Length > 0 ? keys : null;
+    }
+
     void Visit(SyntaxNode node, List<FlowStep> result)
     {
         if (node is LocalFunctionStatementSyntax or ExpressionSyntax) return;
@@ -270,21 +287,16 @@ void AddFlow(BaseMethodDeclarationSyntax method, IMethodSymbol symbol, SemanticM
                         result.Add(new("ask", label, note, line)
                         {
                             yes = ReadSteps(question.Statement), no = ReadSteps(question.Else?.Statement),
+                            uses = Uses(Targets(question.Condition)),
                         });
                         return;
                     case "loop" or "tekrar" when loopBody != null:
                         result.Add(new("loop", label, note, line) { body = ReadSteps(loopBody) });
                         return;
                     case "":
-                        var step = new FlowStep("do", label, note, line);
+                        var targets = Targets(statement);
+                        var step = new FlowStep("do", label, note, line) { uses = Uses(targets) };
                         result.Add(step);
-                        var targets = statement.DescendantNodes(n => n is not (AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax))
-                            .OfType<InvocationExpressionSyntax>()
-                            .OrderBy(i => i.Span.End)
-                            .Select(i => model.GetSymbolInfo(i))
-                            .Select(info => info.Symbol ?? info.CandidateSymbols.FirstOrDefault())
-                            .OfType<IMethodSymbol>()
-                            .Select(m => m.ReducedFrom ?? m).ToArray();
                         if (targets.Length > 0) flowCalls.Add((step, targets));
                         AddTransfer(statement, result);
                         return;
@@ -546,6 +558,8 @@ sealed record FlowStep(string kind, string label, string note, int line)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[] calls { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[] uses { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<FlowStep> yes { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

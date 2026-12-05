@@ -127,6 +127,9 @@ body.noRight main { --rw: 0px; } body.noRight #detail, body.noRight #gripR { dis
 .showFlow #graph { visibility: hidden; }
 #flowList button { width: 100%; text-align: left; font: 600 15px Barlow, system-ui, sans-serif; text-transform: none;
   letter-spacing: 0; border-top: 0; border-right: 0; border-radius: 0; }
+#flowList button.child { padding-left: calc(10px + var(--depth) * 18px); }
+#flowList button.child::before { content: '↳ '; color: var(--muted); }
+.flowUses { margin-top: 14px; }
 #flowView { position: absolute; inset: 0; display: flex; flex-direction: column; }
 #flowView[hidden] { display: none; }
 .flowBar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
@@ -613,6 +616,7 @@ function clearSelection() {
 function select(id) {
   const t = byId.get(id);
   if (!t) return;
+  if (showingFlow) setFlowView(false);
   selected = id;
   selectedEdge = null;
   history.replaceState(null, '', '#' + encodeURIComponent(id));
@@ -1031,8 +1035,8 @@ function setFlowView(active) {
   flowButton.setAttribute('aria-pressed', String(active));
   if (active) {
     if (!flowPath.length) {
-      const first = [...flowById.values()].find(flow => flow.listed);
-      if (first) flowPath = [first];
+      const first = flowTree()[0];
+      if (first) flowPath = [...first.path];
     }
     renderFlow();
   } else {
@@ -1054,13 +1058,45 @@ function renderFlowDetail(flow, step) {
     el('div', { class: 'groupHead' }, tile('tree-structure', '--accent'),
       typeChip(flow.typeId, `${t?.name ?? flow.typeId}.${flow.method}`, () => { setFlowView(false); select(flow.typeId); })),
     el('h3', {}, step.label),
-    ...(step.note ? [el('p', { class: 'summary' }, step.note)] : []),
+    ...(step.note && !usedMembers(step).some(([, m]) => m.summary === step.note) ? [el('p', { class: 'summary' }, step.note)] : []),
     el('div', { class: 'rel' }, sourceLink(flow, step.line)),
     ...(targets.length ? [el('div', { class: 'flowCalls' }, targets.map(target => el('button', {
       type: 'button', onclick: () => enterFlow(target),
     }, el('i', { class: 'ph-fill ph-arrow-bend-down-right' }), `Open flow: ${target.title}`)))] : []),
+    ...usedMembers(step).map(([owner, m]) => el('div', { class: 'flowUses' },
+      el('h2', {}, typeChip(owner.id, `${owner.name}.${m.name}`)), renderMember(owner, m))),
   );
   detail.scrollTop = 0;
+}
+
+// The type and member behind each "Type.Member" key a step runs, as the map view describes them.
+function usedMembers(step) {
+  return (step.uses ?? []).flatMap(key => {
+    const dot = key.lastIndexOf('.');
+    const owner = byId.get(key.slice(0, dot)), name = key.slice(dot + 1);
+    const m = owner?.members.find(m => m.name === name && m.kind === 'method') ?? owner?.members.find(m => m.name === name);
+    return m ? [[owner, m]] : [];
+  });
+}
+
+// Listed flows as a tree: a flow sits under the flows whose steps open it, in step order.
+function flowTree() {
+  const listed = [...flowById.values()].filter(f => f.listed);
+  const children = new Map(listed.map(f => [f, []]));
+  const walk = (steps, out) => { for (const s of steps ?? []) {
+    for (const id of s.calls ?? []) { const c = flowById.get(id); if (c?.listed && !out.includes(c)) out.push(c); }
+    walk(s.yes, out); walk(s.no, out); walk(s.body, out);
+  } };
+  for (const f of listed) walk(f.steps, children.get(f));
+  const called = new Set([...children.values()].flat());
+  const rows = [];
+  const add = (f, path) => {
+    rows.push({ flow: f, path });
+    for (const c of children.get(f)) if (!path.includes(c)) add(c, [...path, c]);
+  };
+  const roots = listed.filter(f => !called.has(f));
+  for (const f of roots.length ? roots : listed.slice(0, 1)) add(f, [f]);
+  return rows;
 }
 
 function enterFlow(flow) {
@@ -1082,10 +1118,11 @@ function flowElements(flow) {
     for (const target of destinations) {
       const text = [label, target.label].filter(Boolean).join(' · ');
       edges.push({ id: `arrow${edges.length}`, sources: [from], targets: [target.id],
-        labels: text ? [{ text, width: textW(text), height: 15 }] : [], repeat: target.repeat === true });
+        labels: text ? [{ text, width: textW(text), height: 15 }] : [], repeat: target.repeat === true,
+        branch: label === 'Yes' ? 'yes' : label === 'No' ? 'no' : '' });
     }
   };
-  const start = node({ kind: 'start', label: flow.title, note: flow.summary, line: flow.line });
+  const start = node({ kind: 'start', label: flow.title, note: flow.summary, line: flow.line, uses: [`${flow.typeId}.${flow.method}`] });
   const finish = node({ kind: 'finish', label: 'End', line: flow.line });
 
   // Build from the bottom so an empty branch can connect straight to the next step.
@@ -1131,12 +1168,13 @@ async function renderFlow() {
   flowCy?.destroy();
   flowCy = null;
   fit.disabled = true;
-  list.replaceChildren(...[...flowById.values()].filter(item => item.listed).map(item => {
-    const selected = item === flowPath[0];
+  const current = flowPath.map(f => f.id).join('>');
+  list.replaceChildren(...flowTree().map(({ flow: item, path }) => {
+    const selected = path.map(f => f.id).join('>') === current;
     const t = byId.get(item.typeId);
-    return el('button', { type: 'button', class: 'typeLink' + (selected ? ' active' : ''),
-      style: `--c:${cssColor(t ? groupOf(t.group).color : '--muted')}`, 'aria-current': selected ? 'true' : 'false',
-      onclick: () => { flowPath = [item]; renderFlow(); } }, item.title, el('small', {}, t?.name ?? item.typeId));
+    return el('button', { type: 'button', class: 'typeLink' + (path.length > 1 ? ' child' : '') + (selected ? ' active' : ''),
+      style: `--c:${cssColor(t ? groupOf(t.group).color : '--muted')};--depth:${path.length - 1}`, 'aria-current': selected ? 'true' : 'false',
+      onclick: () => { flowPath = [...path]; renderFlow(); } }, item.title, el('small', {}, t?.name ?? item.typeId));
   }));
   trail.replaceChildren(...flowPath.flatMap((item, index) => [
     index ? el('span', { 'aria-hidden': 'true' }, '›') : null,
@@ -1177,11 +1215,11 @@ async function renderFlow() {
         classes: 'enter', position: { x: x + w - 14, y: position.y } }];
     });
     for (const edge of laid.edges) {
-      const { id, sources: [source], targets: [target], sections, labels, repeat } = edge;
+      const { id, sources: [source], targets: [target], sections, labels, repeat, branch } = edge;
       const section = source !== target && sections?.[0];
       elements.push({ data: { id, source, target, label: labels?.[0]?.text ?? '',
         ...(section ? route(section, positions.get(source), positions.get(target)) : {}) },
-        classes: [section && 'routed', section?.bendPoints?.length && 'bent', repeat && 'repeat'].filter(Boolean).join(' ') });
+        classes: [section && 'routed', section?.bendPoints?.length && 'bent', repeat && 'repeat', branch].filter(Boolean).join(' ') });
     }
     graph.replaceChildren();
     flowCy = cytoscape({ container: graph, elements, layout: { name: 'preset' }, style: flowStyle(),
@@ -1227,6 +1265,8 @@ function flowStyle() {
     { selector: 'edge.bent', style: { 'curve-style': 'segments', 'edge-distances': 'endpoints',
       'segment-distances': 'data(dists)', 'segment-weights': 'data(weights)' } },
     { selector: 'edge.repeat', style: { 'line-style': 'dashed' } },
+    { selector: 'edge.yes', style: { 'line-color': '#4ade80', 'target-arrow-color': '#4ade80', color: '#86efac' } },
+    { selector: 'edge.no', style: { 'line-color': '#f87171', 'target-arrow-color': '#f87171', color: '#fca5a5' } },
   ];
 }
 
