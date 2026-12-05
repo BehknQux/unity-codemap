@@ -127,9 +127,24 @@ body.noRight main { --rw: 0px; } body.noRight #detail, body.noRight #gripR { dis
 .showFlow #graph { visibility: hidden; }
 #flowList button { width: 100%; text-align: left; font: 600 15px Barlow, system-ui, sans-serif; text-transform: none;
   letter-spacing: 0; border-top: 0; border-right: 0; border-radius: 0; }
-#flowList button.child { padding-left: calc(10px + var(--depth) * 18px); }
-#flowList button.child::before { content: '↳ '; color: var(--muted); }
+/* Flow tree: each level hangs off a rail; alternatives sit under the step that picks one of them. */
+#flowList > .flowNode { margin-bottom: 14px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+#flowList .root > button { font: 700 17px var(--cond); text-transform: uppercase; letter-spacing: .05em; background: rgba(255, 255, 255, .06); }
+#flowList .root > button.active { background: #fff; }
+.flowKids { margin: 0 0 4px 14px; padding-left: 8px; border-left: 2px solid rgba(255, 255, 255, .22); }
+.flowKids.alt { border-left-style: dashed; border-left-color: rgba(255, 154, 61, .6); }
+.flowGroupHead { display: flex; align-items: center; gap: 6px; padding: 8px 6px 3px; font: 600 14px var(--cond); text-transform: uppercase;
+  letter-spacing: .06em; color: #ffc48f; }
+.flowGroupHead small { color: var(--muted); font-weight: 400; text-transform: none; letter-spacing: 0; font-size: 12px; }
 .flowUses { margin-top: 14px; }
+.notes { margin-top: 10px; }
+.noteRow { display: flex; gap: 8px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.noteRow.here { background: rgba(255, 228, 138, .1); border-left: 3px solid #ffe48a; padding-left: 6px; }
+.noteRow input.sw { margin-top: 6px; }
+.noteBody { flex: 1; min-width: 0; }
+.noteBody small { display: block; color: var(--muted); font-size: 12px; }
+.noteRow textarea { width: 100%; font: inherit; font-size: 14px; color: var(--text); background: rgba(0, 0, 0, .2); border: 1px solid transparent; border-radius: 4px; padding: 4px 6px; resize: vertical; }
+.noteRow textarea:focus { outline: none; border-color: #fff; }
 #flowView { position: absolute; inset: 0; display: flex; flex-direction: column; }
 #flowView[hidden] { display: none; }
 .flowBar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
@@ -1015,6 +1030,7 @@ function initFlows(flows) {
   flowButton = viewButton('Flows', 'tree-structure', true);
   document.getElementById('meta').before(el('nav', { class: 'viewTabs', 'aria-label': 'View' }, mapButton, flowButton));
   document.getElementById('fitFlow').onclick = () => flowCy?.fit(undefined, 28);
+  document.getElementById('flowGraph').addEventListener('contextmenu', e => e.preventDefault()); // right-click adds a note instead
 }
 
 function setFlowView(active) {
@@ -1035,7 +1051,7 @@ function setFlowView(active) {
   flowButton.setAttribute('aria-pressed', String(active));
   if (active) {
     if (!flowPath.length) {
-      const first = flowTree()[0];
+      const first = flowTree()[0]; // a root: its path is just itself
       if (first) flowPath = [...first.path];
     }
     renderFlow();
@@ -1050,7 +1066,7 @@ function setFlowView(active) {
   }
 }
 
-function renderFlowDetail(flow, step) {
+function renderFlowDetail(flow, step, key, writing = false) {
   const detail = document.getElementById('detail');
   const t = byId.get(flow.typeId);
   const targets = (step.calls ?? []).map(id => flowById.get(id)).filter(Boolean);
@@ -1063,10 +1079,102 @@ function renderFlowDetail(flow, step) {
     ...(targets.length ? [el('div', { class: 'flowCalls' }, targets.map(target => el('button', {
       type: 'button', onclick: () => enterFlow(target),
     }, el('i', { class: 'ph-fill ph-arrow-bend-down-right' }), `Open flow: ${target.title}`)))] : []),
-    ...usedMembers(step).map(([owner, m]) => el('div', { class: 'flowUses' },
-      el('h2', {}, typeChip(owner.id, `${owner.name}.${m.name}`)), renderMember(owner, m))),
+    ...(writing ? [] : usedMembers(step).map(([owner, m]) => el('div', { class: 'flowUses' },
+      el('h2', {}, typeChip(owner.id, `${owner.name}.${m.name}`)), renderMember(owner, m)))),
+    notesSection(flow, { on: 'step', key, label: step.label }, writing),
   );
   detail.scrollTop = 0;
+}
+
+// What an arrow means, in words, plus the notes on it.
+function renderArrowDetail(flow, edge, writing = false) {
+  const from = edge.source().data('step').label, to = edge.target().data('step').label, kind = edge.data('kind');
+  const meaning = {
+    Yes: `Taken when the answer to “${from}” is yes.`,
+    No: `Taken when the answer to “${from}” is no.`,
+    repeat: `Goes back up to “${to}” to handle the next item.`,
+    'when done': `Taken once “${from}” has gone through every item: the loop is over and the flow carries on at “${to}”.`,
+  }[kind] ?? `After “${from}”, the flow goes on to “${to}”.`;
+  document.getElementById('detail').replaceChildren(
+    el('div', { class: 'groupHead' }, tile('arrow-right', '--accent'), 'Arrow'),
+    el('h3', {}, `${from} → ${to}`),
+    el('p', { class: 'summary' }, meaning),
+    notesSection(flow, { on: 'arrow', key: edge.data('key'), label: `${from} → ${to}` }, writing));
+}
+
+function renderNotesPanel(flow, note, target = note.on === 'free' ? { ...note, x: note.dx + 40, y: note.dy + 40 } : note) {
+  document.getElementById('detail').replaceChildren(notesSection(flow, target, !note));
+}
+
+// ---------- Personal notes on flows: kept in this browser only ----------
+let notes, flowKeys = new Set();
+const notesStore = () => 'codemap.notes.' + (data.repo || location.pathname);
+const allNotes = () => notes ??= JSON.parse(localStorage.getItem(notesStore()) || '[]');
+const saveNotes = () => localStorage.setItem(notesStore(), JSON.stringify(allNotes()));
+const NOTE_W = 190;
+const noteHeight = text => 14 + 16 * text.split('\n')
+  .reduce((n, line) => n + Math.max(1, Math.ceil(textW(line, `500 12px ${MAP_FONT}`) / (NOTE_W - 22))), 0);
+
+function drawNotes(flow) {
+  if (!flowCy) return;
+  flowCy.remove('.note, .noteAnchor');
+  const stacked = new Map();
+  for (const n of allNotes()) {
+    if (n.flow !== flow.id || !n.shown) continue;
+    let base = { x: 0, y: 0 }, anchor = null, offset = { x: n.dx, y: n.dy };
+    if (n.on !== 'free') {
+      const target = flowCy.elements(n.on === 'arrow' ? 'edge' : 'node').filter(x => x.data('key') === n.key && !x.hasClass('enter'))[0];
+      if (!target) continue; // its box or arrow left the code; the note still shows in the notes list
+      base = target.isEdge() ? target.midpoint() : target.position();
+      const below = stacked.get(n.key) ?? 0;
+      stacked.set(n.key, below + 1);
+      if (n.dx == null) offset = { x: (target.isEdge() ? 30 : target.data('w') / 2) + NOTE_W / 2 + 30, y: below * 60 };
+      anchor = target.isEdge() ? flowCy.add({ data: { id: `anchor-${n.id}`, w: 2, h: 2, label: '' }, classes: 'noteAnchor',
+        position: base, grabbable: false, selectable: false }).id() : target.id();
+    }
+    flowCy.add({ data: { id: `note-${n.id}`, note: n, base, label: n.text, w: NOTE_W, h: noteHeight(n.text), wrap: NOTE_W - 18 },
+      classes: 'note', position: { x: base.x + offset.x, y: base.y + offset.y } });
+    if (anchor) flowCy.add({ data: { id: `link-${n.id}`, source: `note-${n.id}`, target: anchor, label: '' }, classes: 'noteLink' });
+  }
+}
+
+function notesSection(flow, target, focus) {
+  const box = el('div', { class: 'notes' });
+  const same = n => n.on === target.on && n.key === target.key;
+  const fill = () => {
+    const mine = allNotes().filter(n => n.flow === flow.id).sort((a, b) => same(b) - same(a));
+    const area = el('textarea', { rows: '3', placeholder: 'Write a note…', 'aria-label': 'New note' });
+    const add = () => {
+      const text = area.value.trim();
+      if (!text) return area.focus();
+      allNotes().push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), flow: flow.id, on: target.on,
+        key: target.key, label: target.label, text, shown: true, ...(target.on === 'free' ? { dx: target.x, dy: target.y } : {}) });
+      saveNotes(); drawNotes(flow); fill();
+    };
+    box.replaceChildren(
+      el('h2', {}, el('i', { class: 'ph-fill ph-note-pencil' }), 'My notes'),
+      el('div', { class: 'taskForm' }, el('div', { class: 'rel' }, 'New note on ', el('strong', {}, target.label)), area,
+        el('div', { class: 'tourBar' }, el('button', { type: 'button', onclick: add }, el('i', { class: 'ph-fill ph-plus' }), 'Add note'))),
+      ...mine.map(n => {
+        const shown = el('input', { type: 'checkbox', class: 'sw', title: 'Show on the chart', 'aria-label': 'Show on the chart',
+          ...(n.shown ? { checked: '' } : {}), onchange: e => { n.shown = e.target.checked; saveNotes(); drawNotes(flow); } });
+        const text = el('textarea', { rows: '2', 'aria-label': 'Note text',
+          onchange: e => { n.text = e.target.value.trim() || n.text; saveNotes(); drawNotes(flow); } }, n.text);
+        const gone = n.on !== 'free' && !flowKeys.has(n.key);
+        return el('div', { class: 'noteRow' + (same(n) ? ' here' : '') }, shown,
+          el('div', { class: 'noteBody' }, text, el('small', {}, n.on === 'free' ? 'On the chart' : `On ${n.on === 'arrow' ? 'arrow' : 'box'}: ${n.label}`,
+            gone ? ' (no longer in this flow, so not drawn)' : '')),
+          el('button', { type: 'button', class: 'mini', title: 'Delete note', 'aria-label': 'Delete note', onclick: () => {
+            if (!confirm('Delete this note?')) return;
+            notes = allNotes().filter(x => x !== n);
+            saveNotes(); drawNotes(flow); fill();
+          } }, el('i', { class: 'ph-fill ph-trash' })));
+      }),
+      el('p', { class: 'rel' }, 'Right-click a box, an arrow or an empty spot in the chart to note it there. Drag a note to move it. Notes are saved in this browser only.'));
+    if (focus) requestAnimationFrame(() => area.focus());
+  };
+  fill();
+  return box;
 }
 
 // The type and member behind each "Type.Member" key a step runs, as the map view describes them.
@@ -1079,24 +1187,23 @@ function usedMembers(step) {
   });
 }
 
-// Listed flows as a tree: a flow sits under the flows whose steps open it, in step order.
+// Listed flows as a tree: a flow sits under the flows whose steps open it, in step order,
+// grouped by the step that opens them (one step can open several alternatives).
 function flowTree() {
   const listed = [...flowById.values()].filter(f => f.listed);
   const children = new Map(listed.map(f => [f, []]));
   const walk = (steps, out) => { for (const s of steps ?? []) {
-    for (const id of s.calls ?? []) { const c = flowById.get(id); if (c?.listed && !out.includes(c)) out.push(c); }
+    const flows = (s.calls ?? []).map(id => flowById.get(id)).filter(c => c?.listed && !out.some(g => g.flows.includes(c)));
+    if (flows.length) out.push({ step: s, flows: [...new Set(flows)] });
     walk(s.yes, out); walk(s.no, out); walk(s.body, out);
   } };
   for (const f of listed) walk(f.steps, children.get(f));
-  const called = new Set([...children.values()].flat());
-  const rows = [];
-  const add = (f, path) => {
-    rows.push({ flow: f, path });
-    for (const c of children.get(f)) if (!path.includes(c)) add(c, [...path, c]);
-  };
+  const called = new Set([...children.values()].flat().flatMap(g => g.flows));
+  const node = (f, path) => ({ flow: f, path, groups: children.get(f)
+    .map(g => ({ step: g.step, kids: g.flows.filter(c => !path.includes(c)).map(c => node(c, [...path, c])) }))
+    .filter(g => g.kids.length) });
   const roots = listed.filter(f => !called.has(f));
-  for (const f of roots.length ? roots : listed.slice(0, 1)) add(f, [f]);
-  return rows;
+  return (roots.length ? roots : listed.slice(0, 1)).map(f => node(f, [f]));
 }
 
 function enterFlow(flow) {
@@ -1105,19 +1212,25 @@ function enterFlow(flow) {
 }
 
 function flowElements(flow) {
-  const nodes = [], edges = [];
+  const nodes = [], edges = [], keyOf = new Map(), seen = new Map();
   const node = step => {
     const compact = ['end', 'next', 'break', 'finish'].includes(step.kind);
     const w = Math.min(300, Math.max(compact ? 72 : 134, textW(step.label) + (step.calls?.length ? 56 : 36)));
     const h = compact ? 30 : textW(step.label) > w - 36 ? 60 : 42;
     const id = `step${nodes.length}`;
-    nodes.push({ id, step, width: w, height: h });
+    // Notes find their box by kind + label (not line), so they survive edits elsewhere in the file.
+    const base = `${step.kind}:${step.label}`, n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    keyOf.set(id, n ? `${base}#${n}` : base);
+    nodes.push({ id, step, key: keyOf.get(id), width: w, height: h });
     return id;
   };
   const link = (from, destinations, label = '') => {
     for (const target of destinations) {
       const text = [label, target.label].filter(Boolean).join(' · ');
-      edges.push({ id: `arrow${edges.length}`, sources: [from], targets: [target.id],
+      const kind = label || target.label || '';
+      edges.push({ id: `arrow${edges.length}`, sources: [from], targets: [target.id], kind,
+        key: `${keyOf.get(from)}>${keyOf.get(target.id)}|${kind}`,
         labels: text ? [{ text, width: textW(text), height: 15 }] : [], repeat: target.repeat === true,
         branch: label === 'Yes' ? 'yes' : label === 'No' ? 'no' : '' });
     }
@@ -1169,13 +1282,21 @@ async function renderFlow() {
   flowCy = null;
   fit.disabled = true;
   const current = flowPath.map(f => f.id).join('>');
-  list.replaceChildren(...flowTree().map(({ flow: item, path }) => {
+  const row = ({ flow: item, path, groups }) => {
     const selected = path.map(f => f.id).join('>') === current;
     const t = byId.get(item.typeId);
-    return el('button', { type: 'button', class: 'typeLink' + (path.length > 1 ? ' child' : '') + (selected ? ' active' : ''),
-      style: `--c:${cssColor(t ? groupOf(t.group).color : '--muted')};--depth:${path.length - 1}`, 'aria-current': selected ? 'true' : 'false',
-      onclick: () => { flowPath = [...path]; renderFlow(); } }, item.title, el('small', {}, t?.name ?? item.typeId));
-  }));
+    const kids = groups.flatMap(g => g.kids.length > 1
+      ? [el('div', { class: 'flowGroupHead', title: `The step "${g.step.label}" runs one of these` },
+          el('i', { class: 'ph-fill ph-git-fork' }), g.step.label, el('small', {}, 'one of')),
+         el('div', { class: 'flowKids alt' }, g.kids.map(row))]
+      : g.kids.map(row));
+    return el('div', { class: 'flowNode' + (path.length === 1 ? ' root' : '') },
+      el('button', { type: 'button', class: 'typeLink' + (selected ? ' active' : ''),
+        style: `--c:${cssColor(t ? groupOf(t.group).color : '--muted')}`, 'aria-current': selected ? 'true' : 'false',
+        onclick: () => { flowPath = [...path]; renderFlow(); } }, item.title, el('small', {}, t?.name ?? item.typeId)),
+      kids.length ? el('div', { class: 'flowKids' }, kids) : null);
+  };
+  list.replaceChildren(...flowTree().map(row));
   trail.replaceChildren(...flowPath.flatMap((item, index) => [
     index ? el('span', { 'aria-hidden': 'true' }, '›') : null,
     index === flowPath.length - 1 ? el('strong', { 'aria-current': 'page' }, item.title)
@@ -1189,7 +1310,8 @@ async function renderFlow() {
   }
 
   const { nodes, edges } = flowElements(flow);
-  renderFlowDetail(flow, nodes[0].step);
+  flowKeys = new Set([...nodes, ...edges].map(x => x.key));
+  renderFlowDetail(flow, nodes[0].step, nodes[0].key);
   graph.replaceChildren(el('p', { class: 'empty', role: 'status' }, 'Drawing flow…'));
   try {
     const laid = await new ELK().layout({ id: 'flow', layoutOptions: {
@@ -1205,25 +1327,26 @@ async function renderFlow() {
     }
     if (render !== flowRender) return;
     const positions = new Map(laid.children.map(n => [n.id, { x: n.x, y: n.y, w: n.width, h: n.height }]));
-    const elements = nodes.flatMap(({ id, step, width: w, height: h }) => {
+    const elements = nodes.flatMap(({ id, step, key, width: w, height: h }) => {
       const { x, y } = positions.get(id);
       const position = { x: x + w / 2, y: y + h / 2 };
-      const main = { data: { id, step, w, h, label: step.label, wrap: w - (step.calls?.length ? 48 : 18) },
-        classes: step.kind + (step.calls?.length ? ' hasCalls' : ''), position };
+      const main = { data: { id, step, key, w, h, label: step.label, wrap: w - (step.calls?.length ? 48 : 18) },
+        classes: step.kind + (step.calls?.length ? ' hasCalls' : ''), position, grabbable: false };
       if (!step.calls?.length) return [main];
-      return [main, { data: { id: `${id}-enter`, step, w: 22, h: 22, label: '↳', wrap: 20 },
-        classes: 'enter', position: { x: x + w - 14, y: position.y } }];
+      return [main, { data: { id: `${id}-enter`, step, key, w: 22, h: 22, label: '↳', wrap: 20 },
+        classes: 'enter', position: { x: x + w - 14, y: position.y }, grabbable: false }];
     });
     for (const edge of laid.edges) {
-      const { id, sources: [source], targets: [target], sections, labels, repeat, branch } = edge;
+      const { id, sources: [source], targets: [target], sections, labels, repeat, branch, key, kind } = edge;
       const section = source !== target && sections?.[0];
-      elements.push({ data: { id, source, target, label: labels?.[0]?.text ?? '',
+      elements.push({ data: { id, source, target, key, kind, label: labels?.[0]?.text ?? '',
         ...(section ? route(section, positions.get(source), positions.get(target)) : {}) },
         classes: [section && 'routed', section?.bendPoints?.length && 'bent', repeat && 'repeat', branch].filter(Boolean).join(' ') });
     }
     graph.replaceChildren();
     flowCy = cytoscape({ container: graph, elements, layout: { name: 'preset' }, style: flowStyle(),
-      autoungrabify: true, wheelSensitivity: 0.25, minZoom: 0.1, maxZoom: 2 });
+      wheelSensitivity: 0.25, minZoom: 0.1, maxZoom: 2 });
+    drawNotes(flow);
     flowCy.fit(undefined, 28);
     if (flowCy.zoom() < 0.95) { // long flows: keep text readable, start at the top, scroll down
       const bb = flowCy.elements().boundingBox();
@@ -1231,10 +1354,26 @@ async function renderFlow() {
       flowCy.pan({ x: graph.clientWidth / 2 - (bb.x1 + bb.w / 2) * 0.95, y: 28 - bb.y1 * 0.95 });
     }
     flowCy.on('tap', 'node', e => {
+      if (e.target.hasClass('noteAnchor')) return;
+      if (e.target.hasClass('note')) return renderNotesPanel(flow, e.target.data('note'));
       const step = e.target.data('step');
       const target = step.calls?.length === 1 && flowById.get(step.calls[0]);
       if (e.target.hasClass('enter') && target) enterFlow(target);
-      else renderFlowDetail(flow, step);
+      else renderFlowDetail(flow, step, e.target.data('key'));
+    });
+    flowCy.on('tap', 'edge', e => { if (!e.target.hasClass('noteLink')) renderArrowDetail(flow, e.target); });
+    // Right-click anywhere: a box, an arrow, or empty space, opens a note form for that spot.
+    flowCy.on('cxttap', e => {
+      const t = e.target;
+      if (t === flowCy) renderNotesPanel(flow, null, { on: 'free', key: '', label: 'a spot on the chart', x: e.position.x, y: e.position.y });
+      else if (t.hasClass('note')) renderNotesPanel(flow, t.data('note'));
+      else if (t.isEdge()) { if (!t.hasClass('noteLink')) renderArrowDetail(flow, t, true); }
+      else if (!t.hasClass('noteAnchor')) renderFlowDetail(flow, t.data('step'), t.data('key'), true);
+    });
+    flowCy.on('dragfree', 'node.note', e => {
+      const n = e.target.data('note'), base = e.target.data('base'), p = e.target.position();
+      [n.dx, n.dy] = [p.x - base.x, p.y - base.y];
+      saveNotes();
     });
     fit.disabled = false;
   } catch (err) {
@@ -1267,6 +1406,12 @@ function flowStyle() {
     { selector: 'edge.repeat', style: { 'line-style': 'dashed' } },
     { selector: 'edge.yes', style: { 'line-color': '#4ade80', 'target-arrow-color': '#4ade80', color: '#86efac' } },
     { selector: 'edge.no', style: { 'line-color': '#f87171', 'target-arrow-color': '#f87171', color: '#fca5a5' } },
+    { selector: 'edge:selected', style: { width: 3.5 } },
+    { selector: 'node.note', style: { shape: 'round-rectangle', 'background-color': '#ffe48a', 'border-color': '#b8901c',
+      color: '#24102f', 'font-size': 12, 'font-weight': 500, 'text-justification': 'left', 'z-index-compare': 'manual', 'z-index': 3 } },
+    { selector: 'node.noteAnchor', style: { 'background-opacity': 0, 'border-width': 0 } },
+    { selector: 'edge.noteLink', style: { width: 1.2, 'line-style': 'dotted', 'line-color': '#ffe48a', 'target-arrow-shape': 'none',
+      'curve-style': 'straight' } },
   ];
 }
 
