@@ -280,7 +280,7 @@ const upper = s => s.toUpperCase();
 const measureCtx = document.createElement('canvas').getContext('2d');
 const textW = (s, font = `600 13px ${MAP_FONT}`) => { measureCtx.font = font; return Math.ceil(measureCtx.measureText(s).width); };
 
-let data, cy, byId = new Map(), callers = new Map(), selected = null, selectedEdge = null;
+let panels = {}, data, cy, byId = new Map(), callers = new Map(), selected = null, selectedEdge = null;
 // Kinds drawn only for the selected class; drawing every call at once turns the map into spaghetti.
 const hiddenKinds = new Set(['calls', 'uses']);
 
@@ -328,14 +328,14 @@ async function init(d) {
   if (d.repo && d.commit) meta.after(el('span', { class: 'tab' }, el('a', { href: `https://github.com/${d.repo}/commit/${d.commit}` }, 'commit ' + d.commit.slice(0, 7))));
 
   computeHealth();
-  const mapPanel = render => () => { setFlowView(false); render(); };
+  const mapPanel = (name, render) => panels[name] = () => { setFlowView(false); render(); setRoute({ panel: name }); };
   const tabs = [
-    el('button', { type: 'button', class: 'tab', onclick: mapPanel(renderHealth) }, el('i', { class: 'ph-fill ph-heartbeat' }), `Health · ${issues.length}`),
-    el('button', { type: 'button', class: 'tab', onclick: mapPanel(renderTours) }, el('i', { class: 'ph-fill ph-path' }), 'Tours'),
+    el('button', { type: 'button', class: 'tab', onclick: mapPanel('health', renderHealth) }, el('i', { class: 'ph-fill ph-heartbeat' }), `Health · ${issues.length}`),
+    el('button', { type: 'button', class: 'tab', onclick: mapPanel('tours', renderTours) }, el('i', { class: 'ph-fill ph-path' }), 'Tours'),
   ];
   const newCount = d.types.filter(t => t.isNew).length + d.types.filter(t => !t.isNew).reduce((n, t) => n + t.members.filter(m => m.isNew).length, 0);
   if (d.change?.compared && newCount)
-    tabs.push(el('button', { type: 'button', class: 'tab', onclick: mapPanel(renderNew) }, el('i', { class: 'ph-fill ph-sparkle' }), `New · ${newCount}`));
+    tabs.push(el('button', { type: 'button', class: 'tab', onclick: mapPanel('new', renderNew) }, el('i', { class: 'ph-fill ph-sparkle' }), `New · ${newCount}`));
   document.querySelector('header').append(...tabs);
 
   buildLegend();
@@ -348,8 +348,7 @@ async function init(d) {
   document.getElementById('fitBtn').addEventListener('click', () => { clearSelection(); fitHome(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !showingFlow) clearSelection(); });
 
-  const fromHash = decodeURIComponent(location.hash.slice(1));
-  if (byId.has(fromHash)) select(fromHash);
+  await restoreRoute();
 }
 
 function buildLegend() {
@@ -450,6 +449,7 @@ function mapStyle() {
       'text-background-color': '#1c0a2c', 'text-background-opacity': 1, 'text-background-padding': 3,
       'text-background-shape': 'roundrectangle', 'text-border-color': 'data(color)', 'text-border-width': 1.2, 'text-border-opacity': 1,
       'min-zoomed-font-size': 7, 'text-events': 'yes' } },
+    { selector: 'edge:not(.routed)', style: { 'curve-style': 'bezier' } },
     { selector: 'edge.routed', style: { 'source-endpoint': 'data(se)', 'target-endpoint': 'data(te)' } },
     { selector: 'edge.bent', style: { 'curve-style': 'segments', 'edge-distances': 'endpoints',
       'segment-distances': 'data(dists)', 'segment-weights': 'data(weights)' } },
@@ -483,7 +483,9 @@ async function buildGraph() {
     'elk.edgeRouting': 'ORTHOGONAL',
     'elk.layered.spacing.nodeNodeBetweenLayers': '45', 'elk.spacing.nodeNode': '30',
     'elk.layered.spacing.edgeNodeBetweenLayers': '18', 'elk.spacing.edgeNode': '14', 'elk.spacing.edgeEdge': '8',
-    'elk.layered.crossingMinimization.strategy': 'LAYER_SWEEP' } };
+    'elk.layered.crossingMinimization.strategy': 'LAYER_SWEEP',
+    'elk.layered.mergeEdges': 'true', // arrows into the same box share one line instead of running side by side
+    'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX' } };
   const containers = new Map([['', root]]);
   const container = path => {
     if (containers.has(path)) return containers.get(path);
@@ -517,6 +519,8 @@ async function buildGraph() {
   const parentPath = id => id.startsWith('card:') ? cards.get(id.slice(5)).parent : byId.get(id).group;
   const lca = (a, b) => { while (a && a !== b && !(b + '/').startsWith(a + '/')) a = up(a); return a; };
   for (const d of drawn.values()) {
+    // Only arrows shown by default shape the layout; the rest (shown on selection) are drawn as plain curves.
+    if (hiddenKinds.has(d.kind)) continue;
     const shared = lca(parentPath(d.s), parentPath(d.t));
     container(shared).edges = container(shared).edges || [];
     container(shared).edges.push({ id: d.id, sources: [d.s], targets: [d.t] });
@@ -553,12 +557,14 @@ async function buildGraph() {
   };
   visit(laid, 0, 0, 0);
 
-  for (const { e, ox, oy } of routes) {
-    const d = drawn.get(e.id.slice(2));
+  const sections = new Map(routes.map(({ e, ox, oy }) => {
     const shift = p => ({ x: p.x + ox, y: p.y + oy });
     const raw = e.sections?.[0];
-    const sec = raw && { startPoint: shift(raw.startPoint), endPoint: shift(raw.endPoint), bendPoints: (raw.bendPoints || []).map(shift) };
-    const data_ = { id: e.id, source: d.s, target: d.t, kind: d.kind, pairs: d.pairs, label: EDGE_KINDS[d.kind].label, color: EDGE_KINDS[d.kind].color };
+    return [e.id, raw && { startPoint: shift(raw.startPoint), endPoint: shift(raw.endPoint), bendPoints: (raw.bendPoints || []).map(shift) }];
+  }));
+  for (const d of drawn.values()) {
+    const sec = sections.get(d.id);
+    const data_ = { id: d.id, source: d.s, target: d.t, kind: d.kind, pairs: d.pairs, label: EDGE_KINDS[d.kind].label, color: EDGE_KINDS[d.kind].color };
     if (sec) Object.assign(data_, route(sec, boxes.get(d.s), boxes.get(d.t)));
     elements.push({ group: 'edges', data: data_, classes: d.kind + (sec ? ' routed' : '') + (sec?.bendPoints.length ? ' bent' : '') });
   }
@@ -633,7 +639,7 @@ function clearSelection() {
   selectedEdge = null;
   unfocus();
   applyEdgeFilter(); // camera stays put; only the "Fit map" button zooms out
-  history.replaceState(null, '', location.pathname + location.search);
+  setRoute({});
   buildList(document.getElementById('search').value);
 }
 
@@ -645,10 +651,29 @@ function select(id) {
   if (showingFlow) setFlowView(false);
   selected = id;
   selectedEdge = null;
-  history.replaceState(null, '', '#' + encodeURIComponent(id));
+  setRoute({ type: id });
   buildList(document.getElementById('search').value);
   renderDetail(t);
   focusOn(id);
+}
+
+// The address remembers what is open (#type=, #edge=, #panel=, #flow=…&box= / &arrow=), so a reload lands back there.
+const setRoute = params => history.replaceState(null, '', location.pathname + location.search
+  + (Object.keys(params).length ? '#' + new URLSearchParams(params) : ''));
+
+async function restoreRoute() {
+  const raw = location.hash.slice(1);
+  const r = new URLSearchParams(raw.includes('=') ? raw : { type: decodeURIComponent(raw) }); // older links: #TypeId
+  const path = (r.get('flow') || '').split('>').map(id => flowById.get(id)).filter(Boolean);
+  if (path.length) {
+    flowPath = path;
+    await setFlowView(true);
+    const key = r.get('box') ?? r.get('arrow');
+    const hit = key && flowCy?.elements(r.has('arrow') ? 'edge' : 'node').filter(x => x.data('key') === key && !x.hasClass('enter'))[0];
+    if (hit) hit.isEdge() ? renderArrowDetail(path.at(-1), hit) : renderFlowDetail(path.at(-1), hit.data('step'), key);
+  } else if (byId.has(r.get('type'))) select(r.get('type'));
+  else if (r.get('edge') && cy.getElementById(r.get('edge')).nonempty()) selectEdge(cy.getElementById(r.get('edge')));
+  else panels[r.get('panel')]?.();
 }
 
 const ANIM = { duration: 450, easing: 'ease-in-out-cubic' };
@@ -697,6 +722,7 @@ function selectEdge(edge) {
   cy.edges().not(edge).addClass('faded');
   edge.addClass('picked');
   applyEdgeFilter();
+  setRoute({ edge: edge.id() });
   cy.animate({ fit: { eles: edge.union(edge.connectedNodes()), padding: 80 }, duration: 250 });
   buildList(document.getElementById('search').value);
   renderEdgeDetail(edge.data('kind'), edge.data('pairs'));
@@ -1066,7 +1092,7 @@ function setFlowView(active) {
       const first = flowTree()[0]; // a root: its path is just itself
       if (first) flowPath = [...first.path];
     }
-    renderFlow();
+    return renderFlow();
   } else {
     ++flowRender;
     flowCy?.destroy();
@@ -1075,6 +1101,7 @@ function setFlowView(active) {
     detail.scrollTop = mapDetailScroll;
     aside.scrollTop = mapListScroll;
     cy.resize();
+    setRoute(selected ? { type: selected } : selectedEdge ? { edge: selectedEdge.id() } : {});
   }
 }
 
@@ -1082,6 +1109,8 @@ function renderFlowDetail(flow, step, key, writing = false) {
   const detail = document.getElementById('detail');
   const t = byId.get(flow.typeId);
   const targets = (step.calls ?? []).map(id => flowById.get(id)).filter(Boolean);
+  const flowId = flowPath.map(f => f.id).join('>');
+  setRoute(step.kind === 'start' ? { flow: flowId } : { flow: flowId, box: key });
   detail.replaceChildren(
     el('div', { class: 'groupHead' }, tile('tree-structure', '--accent'),
       typeChip(flow.typeId, `${t?.name ?? flow.typeId}.${flow.method}`, () => { setFlowView(false); select(flow.typeId); })),
@@ -1103,6 +1132,7 @@ function renderFlowDetail(flow, step, key, writing = false) {
 // What an arrow means, in words, plus the notes on it.
 function renderArrowDetail(flow, edge, writing = false) {
   const from = edge.source().data('step').label, to = edge.target().data('step').label, kind = edge.data('kind');
+  setRoute({ flow: flowPath.map(f => f.id).join('>'), arrow: edge.data('key') });
   const meaning = {
     Yes: `Taken when the answer to “${from}” is yes.`,
     No: `Taken when the answer to “${from}” is no.`,
