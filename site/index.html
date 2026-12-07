@@ -206,6 +206,11 @@ body.noRight main { --rw: 0px; } body.noRight #detail, body.noRight #gripR { dis
     <div id="flowView" hidden>
       <div class="flowBar">
         <nav id="flowTrail" aria-label="Flow path"></nav>
+        <select id="sharedNotesMode" class="tab" aria-label="Shared notes" title="Show shared notes between flows">
+          <option value="off">Notes: off</option>
+          <option value="reflexes">Notes: from reflexes</option>
+          <option value="all" selected>Notes: all</option>
+        </select>
         <button id="fitFlow" type="button" title="Fit flow" aria-label="Fit flow"><i class="ph-fill ph-arrows-out"></i></button>
       </div>
       <div id="flowGraph" role="group" aria-label="Flowchart"></div>
@@ -1067,12 +1072,24 @@ function renderTour() {
 
 // ---------- Flows from source annotations ----------
 const flowById = new Map();
+let sharedNoteIndex = new Map(), reflexFlows = new Set(), sharedNotesMode = 'all';
 let showingFlow = false, flowCy, flowPath = [], flowRender = 0;
 let mapButton, flowButton, mapDetails, mapDetailScroll, mapListScroll;
+const sharedNotesStore = () => notesStore() + '.sharedNotes';
 
 function initFlows(flows) {
   initPrompt();
   for (const flow of flows) flowById.set(flow.id, flow);
+  indexSharedNotes(flows);
+  const savedMode = localStorage.getItem(sharedNotesStore());
+  sharedNotesMode = ['off', 'reflexes', 'all'].includes(savedMode) ? savedMode : 'all';
+  const modeSelect = document.getElementById('sharedNotesMode');
+  modeSelect.value = sharedNotesMode;
+  modeSelect.onchange = () => {
+    sharedNotesMode = modeSelect.value;
+    localStorage.setItem(sharedNotesStore(), sharedNotesMode);
+    if (showingFlow) renderFlow();
+  };
   const viewButton = (label, icon, active) => el('button', { type: 'button', class: 'tab',
     'aria-pressed': String(!active), onclick: () => setFlowView(active) }, el('i', { class: `ph-fill ph-${icon}` }), label);
   mapButton = viewButton('Map', 'map-trifold', false);
@@ -1119,6 +1136,212 @@ function setFlowView(active) {
 const callTargets = step => (step.calls ?? []).map(id => flowById.get(id)).filter(Boolean);
 const triggerTargets = step => (step.triggers ?? []).map(tr => ({ flow: flowById.get(tr.flow), event: tr.event })).filter(x => x.flow);
 const shortEvent = ev => (ev || '').split('.').pop();
+const shortKey = key => key.slice(key.lastIndexOf('.') + 1);
+
+function walkFlowSteps(steps, visit) {
+  for (const s of steps ?? []) {
+    visit(s);
+    walkFlowSteps(s.steps, visit);
+    walkFlowSteps(s.yes, visit);
+    walkFlowSteps(s.no, visit);
+    walkFlowSteps(s.body, visit);
+  }
+}
+
+function indexSharedNotes(flows) {
+  sharedNoteIndex = new Map();
+  reflexFlows = new Set();
+  const entry = key => {
+    let e = sharedNoteIndex.get(key);
+    if (!e) sharedNoteIndex.set(key, e = { writers: [], readers: [] });
+    return e;
+  };
+  for (const flow of flows) {
+    if (flow.events?.length) reflexFlows.add(flow.id);
+    // notes of lines with no box of their own sit on the flow itself (its start box)
+    for (const step of [flow, ...(() => { const all = []; walkFlowSteps(flow.steps, s => all.push(s)); return all; })()]) {
+      for (const k of step.writes ?? []) entry(k).writers.push({ flow, step });
+      for (const k of step.reads ?? []) entry(k).readers.push({ flow, step });
+    }
+  }
+  let frontier = flows.filter(f => reflexFlows.has(f.id));
+  for (let depth = 0; depth < 2 && frontier.length; depth++) {
+    const next = [];
+    for (const flow of frontier) {
+      walkFlowSteps(flow.steps, step => {
+        for (const target of callTargets(step)) {
+          if (!reflexFlows.has(target.id)) {
+            reflexFlows.add(target.id);
+            next.push(target);
+          }
+        }
+      });
+    }
+    frontier = next;
+  }
+}
+
+function uniqueFlows(items) {
+  const seen = new Set(), out = [];
+  for (const { flow } of items) {
+    if (!seen.has(flow.id)) { seen.add(flow.id); out.push(flow); }
+  }
+  return out;
+}
+
+function sharedNoteParties(key, mode = sharedNotesMode) {
+  const rec = sharedNoteIndex.get(key);
+  if (!rec || mode === 'off') return { writers: [], readers: [] };
+  const writers = uniqueFlows(rec.writers).filter(f => mode === 'all' || reflexFlows.has(f.id));
+  const readers = uniqueFlows(rec.readers);
+  return { writers, readers };
+}
+
+function stepSharedNotes(flow, step, mode = sharedNotesMode) {
+  if (mode === 'off') return { incoming: [], outgoing: [] };
+  const incoming = [];
+  for (const key of new Set(step.reads ?? [])) {
+    const { writers } = sharedNoteParties(key, mode);
+    const others = writers.filter(f => f.id !== flow.id);
+    if (others.length) incoming.push({ key, flows: others });
+  }
+  const outgoing = [];
+  if (mode === 'all' || reflexFlows.has(flow.id)) {
+    for (const key of new Set(step.writes ?? [])) {
+      const { readers } = sharedNoteParties(key, mode);
+      const others = readers.filter(f => f.id !== flow.id);
+      if (others.length) outgoing.push({ key, flows: others });
+    }
+  }
+  return { incoming, outgoing };
+}
+
+function formatFlowTitles(flows) {
+  const shown = flows.slice(0, 2).map(f => f.title).join(', ');
+  return flows.length > 2 ? `${shown} +${flows.length - 2}` : shown;
+}
+
+function sharedNoteLists(key, mode = sharedNotesMode) {
+  const { writers, readers } = sharedNoteParties(key, mode);
+  const block = (title, flows) => flows.length ? el('div', { class: 'rel' }, title,
+    el('div', { class: 'flowCalls' }, flows.map(target => el('button', {
+      type: 'button', onclick: () => enterFlow(target),
+    }, el('i', { class: 'ph-fill ph-arrow-bend-down-right' }), `Open flow: ${target.title}`)))) : null;
+  return [block('Written by', writers), block('Read by', readers)].filter(Boolean);
+}
+
+const SHARED_NOTE_INFO = 'A shared note: one flow leaves it, another reads it later. They are not calling each other.';
+
+function renderSharedNoteDetail(key) {
+  const detail = document.getElementById('detail');
+  detail.replaceChildren(
+    el('div', { class: 'groupHead' }, tile('note', '#ffb547'), 'Shared note'),
+    el('h3', {}, key),
+    el('p', { class: 'summary' }, SHARED_NOTE_INFO),
+    ...sharedNoteLists(key),
+  );
+  detail.scrollTop = 0;
+}
+
+function renderSharedPileDetail(keys, side, step) {
+  const detail = document.getElementById('detail');
+  detail.replaceChildren(
+    el('div', { class: 'groupHead' }, tile('note', '#ffb547'), 'Shared notes'),
+    el('h3', {}, step?.label ?? ''),
+    el('p', { class: 'summary' }, side === 'left' ? 'Reads these notes' : 'Leaves these notes'),
+    el('p', { class: 'summary' }, SHARED_NOTE_INFO),
+    ...keys.map(k => el('div', { class: 'member' },
+      el('h4', { style: 'margin:0 0 4px;font-size:15px;color:#fff' }, shortKey(k)),
+      el('div', {}, el('code', {}, k)),
+      ...sharedNoteLists(k),
+    )),
+  );
+  detail.scrollTop = 0;
+}
+
+const SHARED_MAX_W = 260, SHARED_GAP = 36, SHARED_STEP_Y = 34;
+
+function drawSharedNotes(flow) {
+  if (!flowCy || sharedNotesMode === 'off') return;
+  const stepNodes = flowCy.nodes().filter(n => n.data('step') && !n.hasClass('enter'));
+  let idx = 0;
+  const sizeBox = label => {
+    const tw = textW(label, `500 12px ${MAP_FONT}`);
+    const w = Math.min(SHARED_MAX_W, Math.max(80, tw + 20));
+    const wrap = w - 16;
+    const lines = Math.max(1, Math.ceil(tw / wrap));
+    return { w, h: 12 + lines * 15, wrap };
+  };
+  const placeSide = (node, items, side) => {
+    if (!items.length) return;
+    const pos = node.position(), stepW = node.data('w');
+    const arrow = side === 'left' ? '←' : '→';
+    if (items.length >= 2) {
+      const names = items.slice(0, 2).map(x => shortKey(x.key)).join(', ');
+      const rest = items.length > 2 ? `, +${items.length - 2}` : '';
+      const label = `📝 ${items.length} notes ${arrow} ${names}${rest}`;
+      const { w, h, wrap } = sizeBox(label);
+      const id = `sn-${idx++}`;
+      const x = side === 'left'
+        ? pos.x - stepW / 2 - SHARED_GAP - w / 2
+        : pos.x + stepW / 2 + SHARED_GAP + w / 2;
+      const y = pos.y;
+      const dx = side === 'left' ? -1 : 1;
+      for (const offset of [10, 5]) {
+        flowCy.add({
+          data: { id: `${id}-b${offset}`, label: '', w, h },
+          classes: 'sharedPileBack',
+          position: { x: x + offset * dx, y: y - offset },
+          selectable: false,
+          grabbable: false,
+        });
+      }
+      flowCy.add({
+        data: { id, pileKeys: items.map(x => x.key), pileSide: side, pileStep: node.data('step'), label, w, h, wrap },
+        classes: 'sharedNote sharedPile',
+        position: { x, y },
+        grabbable: false,
+      });
+      flowCy.add({
+        data: { id: `snl-${id}`, source: side === 'left' ? id : node.id(), target: side === 'left' ? node.id() : id, label: '' },
+        classes: 'sharedNoteLink',
+      });
+      return;
+    }
+    const boxes = items.map(({ key, flows }) => {
+      const label = `📝 ${shortKey(key)} ${arrow} ${formatFlowTitles(flows)}`;
+      return { key, label, ...sizeBox(label) };
+    });
+    const ys = [0];
+    for (let i = 1; i < boxes.length; i++) {
+      const gap = Math.max(SHARED_STEP_Y, (boxes[i - 1].h + boxes[i].h) / 2 + 6);
+      ys.push(ys[i - 1] + gap);
+    }
+    const mid = (ys[0] + ys[ys.length - 1]) / 2;
+    boxes.forEach((b, i) => {
+      const id = `sn-${idx++}`;
+      const x = side === 'left'
+        ? pos.x - stepW / 2 - SHARED_GAP - b.w / 2
+        : pos.x + stepW / 2 + SHARED_GAP + b.w / 2;
+      const y = pos.y + ys[i] - mid;
+      flowCy.add({
+        data: { id, sharedKey: b.key, label: b.label, w: b.w, h: b.h, wrap: b.wrap },
+        classes: 'sharedNote',
+        position: { x, y },
+        grabbable: false,
+      });
+      flowCy.add({
+        data: { id: `snl-${id}`, source: side === 'left' ? id : node.id(), target: side === 'left' ? node.id() : id, label: '' },
+        classes: 'sharedNoteLink',
+      });
+    });
+  };
+  for (const node of stepNodes) {
+    const { incoming, outgoing } = stepSharedNotes(flow, node.data('step'));
+    placeSide(node, incoming, 'left');
+    placeSide(node, outgoing, 'right');
+  }
+}
 
 function renderFlowDetail(flow, step, key, writing = false) {
   const detail = document.getElementById('detail');
@@ -1131,6 +1354,11 @@ function renderFlowDetail(flow, step, key, writing = false) {
     flow.unity ? el('p', { class: 'summary' }, `Unity calls this: ${flow.unity}`) : null,
     flow.events?.length ? el('p', { class: 'summary' }, `Runs when this event is raised: ${flow.events.join(', ')}`) : null,
   ].filter(Boolean) : [];
+  const shared = stepSharedNotes(flow, step);
+  const sharedKeys = [...new Set([...shared.incoming, ...shared.outgoing].map(x => x.key))];
+  const sharedSection = !writing && sharedKeys.length ? [el('div', { class: 'flowUses' },
+    el('h2', {}, tile('note', '#ffb547', 'sm'), 'Shared notes'),
+    ...sharedKeys.map(k => el('div', { class: 'member' }, el('code', {}, k), ...sharedNoteLists(k))))] : [];
   detail.replaceChildren(
     el('div', { class: 'groupHead' }, tile('tree-structure', '--accent'),
       typeChip(flow.typeId, `${t?.name ?? flow.typeId}.${flow.method}`, () => { setFlowView(false); select(flow.typeId); })),
@@ -1146,6 +1374,7 @@ function renderFlowDetail(flow, step, key, writing = false) {
     ...(triggers.length ? [el('div', { class: 'flowCalls' }, triggers.map(({ flow: target, event }) => el('button', {
       type: 'button', onclick: () => enterFlow(target),
     }, el('i', { class: 'ph-fill ph-lightning' }), `Triggers flow (on ${event}): ${target.title}`)))] : []),
+    ...sharedSection,
     ...(writing ? [] : usedMembers(step).map(([owner, m]) => el('div', { class: 'flowUses' },
       el('h2', {}, typeChip(owner.id, `${owner.name}.${m.name}`)), renderMember(owner, m)))),
     ...(writing ? [] : [feedbackSection(flow, step.kind === 'start' ? { on: 'flow', key, line: flow.line } : { on: 'step', key, label: step.label, line: step.line })]),
@@ -1357,7 +1586,7 @@ function flowElements(flow) {
         branch: label === 'Yes' ? 'yes' : label === 'No' ? 'no' : '' });
     }
   };
-  const start = node({ kind: 'start', label: flow.title, note: flow.summary, line: flow.line, uses: [`${flow.typeId}.${flow.method}`] });
+  const start = node({ kind: 'start', label: flow.title, note: flow.summary, line: flow.line, uses: [`${flow.typeId}.${flow.method}`], reads: flow.reads, writes: flow.writes });
   const finish = node({ kind: 'finish', label: 'End', line: flow.line });
 
   // Build from the bottom so an empty branch can connect straight to the next step.
@@ -1488,6 +1717,7 @@ async function renderFlow() {
     graph.replaceChildren();
     flowCy = cytoscape({ container: graph, elements, layout: { name: 'preset' }, style: flowStyle(),
       wheelSensitivity: 0.25, minZoom: 0.1, maxZoom: 2 });
+    drawSharedNotes(flow);
     drawNotes(flow);
     flowCy.fit(undefined, 28);
     if (flowCy.zoom() < 0.95) { // long flows: keep text readable, start at the top, scroll down
@@ -1499,6 +1729,8 @@ async function renderFlow() {
       if (e.target.hasClass('noteAnchor')) return;
       if (e.target.hasClass('promptNote')) return showPrompt();
       if (e.target.hasClass('note')) return renderNotesPanel(flow, e.target.data('note'));
+      if (e.target.hasClass('sharedPile')) return renderSharedPileDetail(e.target.data('pileKeys'), e.target.data('pileSide'), e.target.data('pileStep'));
+      if (e.target.hasClass('sharedNote')) return renderSharedNoteDetail(e.target.data('sharedKey'));
       const step = e.target.data('step');
       if (e.target.hasClass('trigger')) {
         const trs = triggerTargets(step);
@@ -1509,13 +1741,13 @@ async function renderFlow() {
       }
       renderFlowDetail(flow, step, e.target.data('key'));
     });
-    flowCy.on('tap', 'edge', e => { if (!e.target.hasClass('noteLink')) renderArrowDetail(flow, e.target); });
+    flowCy.on('tap', 'edge', e => { if (!e.target.hasClass('noteLink') && !e.target.hasClass('sharedNoteLink')) renderArrowDetail(flow, e.target); });
     // Right-click anywhere: a box, an arrow, or empty space, opens a note form for that spot.
     flowCy.on('cxttap', e => {
       const t = e.target;
       if (t === flowCy) renderNotesPanel(flow, null, { on: 'free', key: '', label: 'a spot on the chart', x: e.position.x, y: e.position.y });
       else if (t.hasClass('note')) renderNotesPanel(flow, t.data('note'));
-      else if (t.isEdge()) { if (!t.hasClass('noteLink')) renderArrowDetail(flow, t, true); }
+      else if (t.isEdge()) { if (!t.hasClass('noteLink') && !t.hasClass('sharedNoteLink')) renderArrowDetail(flow, t, true); }
       else if (t.data('step')) renderFlowDetail(flow, t.data('step'), t.data('key'), true);
     });
     flowCy.on('dragfree', 'node.note', e => {
@@ -1568,6 +1800,15 @@ function flowStyle() {
     { selector: 'edge.noteLink', style: { width: 1.2, 'line-style': 'dotted', 'line-color': '#ffe48a', 'target-arrow-shape': 'none',
       'curve-style': 'straight' } },
     { selector: 'edge.promptLink', style: { 'line-color': '#ff4fa3' } },
+    { selector: 'node.sharedNote', style: { shape: 'round-rectangle', 'background-color': '#261733', 'border-color': '#ffb547',
+      'border-style': 'dashed', 'border-width': 1.5, color: '#ffe5b4', 'font-size': 12, 'font-weight': 500,
+      'text-justification': 'left', 'z-index-compare': 'manual', 'z-index': 4 } },
+    { selector: 'node.sharedPile', style: { 'border-width': 2 } },
+    { selector: 'node.sharedPileBack', style: { shape: 'round-rectangle', 'background-color': '#1c1026', 'border-color': '#ffb547',
+      'border-style': 'dashed', 'border-width': 1.5, opacity: 0.8, label: '',
+      'z-index-compare': 'manual', 'z-index': 2, events: 'no' } },
+    { selector: 'edge.sharedNoteLink', style: { width: 1.4, 'line-style': 'dashed', 'line-color': '#ffb547',
+      'target-arrow-color': '#ffb547', 'target-arrow-shape': 'triangle', 'arrow-scale': 0.7, 'curve-style': 'straight' } },
   ];
 }
 

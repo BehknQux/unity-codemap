@@ -70,9 +70,16 @@ var (oldTypes, oldMembers) = previousDir != null ? SyntaxKeys(previousDir, parse
 var types = new List<object>();
 var edges = new Dictionary<(string from, string to, string kind), int>();
 var flows = new List<(IMethodSymbol symbol, FlowEntry entry)>();
-var flowCalls = new List<(FlowStep step, InvocationLinks links)>();
+var flowCalls = new List<(FlowStep step, InvocationLinks links, MemberAccesses notes, IMethodSymbol[] noteTargets)>();
 var methodLinks = new Dictionary<IMethodSymbol, InvocationLinks>(SymbolEqualityComparer.Default);
+var methodNotes = new Dictionary<IMethodSymbol, MemberAccesses>(SymbolEqualityComparer.Default);
+var backingFields = new Dictionary<IPropertySymbol, (IFieldSymbol getter, IFieldSymbol setter)>(SymbolEqualityComparer.Default);
 var eventHandlers = new Dictionary<IEventSymbol, HashSet<IMethodSymbol>>(SymbolEqualityComparer.Default);
+var collectionMutators = new HashSet<string>(StringComparer.Ordinal)
+{
+    "Add", "AddRange", "Insert", "Remove", "RemoveAt", "RemoveAll", "RemoveWhere", "Clear",
+    "Enqueue", "Dequeue", "Push", "Pop", "TryAdd", "Set",
+};
 // "// flow: …", "// flow ask: …", "// flow loop: …"; the Turkish words (akış / soru / tekrar) also work.
 var flowMarker = new Regex(@"^//\s*(?:flow|akış)(?:\s+(ask|loop|soru|tekrar))?\s*:\s*([^|]+)(?:\|(.*))?$");
 
@@ -97,7 +104,11 @@ foreach (var tree in trees)
         if (node is (BaseMethodDeclarationSyntax or LocalFunctionStatementSyntax or AccessorDeclarationSyntax)
             && model.GetDeclaredSymbol(node) is IMethodSymbol method)
         {
-            var links = ReadInvocations(node.ChildNodes().SelectMany(CodeNodes).OfType<InvocationExpressionSyntax>(), model);
+            var nodes = node.ChildNodes().SelectMany(CodeNodes);
+            var links = ReadInvocations(nodes.OfType<InvocationExpressionSyntax>(), model);
+            var notes = ReadMemberAccesses(nodes, model);
+            if (notes.writes.Length > 0 || notes.reads.Length > 0)
+                methodNotes[MethodDefinition(method)] = notes;
             if (links.targets.Length > 0 || links.raises.Length > 0)
                 methodLinks[MethodDefinition(method)] = links;
         }
@@ -239,7 +250,7 @@ foreach (var (raisedEvent, handlers) in eventHandlers)
         eventTriggers[raisedEvent] = subscribedFlows.Select(f => new FlowTrigger(f.id, eventName)).Distinct().ToArray();
 }
 
-foreach (var (step, links) in flowCalls)
+foreach (var (step, links, notes, noteTargets) in flowCalls)
 {
     var reachable = ReachableMethods(links.targets).ToArray();
     // A draft action can reach a flow through an unmarked helper such as a target selector.
@@ -257,8 +268,16 @@ foreach (var (step, links) in flowCalls)
 
     if (step is { kind: "do", draft: true } && (ids.Length > 0 || triggers.Length > 0))
         step.label = titlesById[ids.Length > 0 ? ids[0] : triggers[0].flow].First();
+
+    var helperNotes = (noteTargets == null ? reachable : ReachableMethods(noteTargets))
+        .Where(m => !flowsByMethod.Contains(m) && methodNotes.ContainsKey(m))
+        .Select(m => methodNotes[m]).ToArray();
+    var writes = notes.writes.Concat(helperNotes.SelectMany(n => n.writes)).Distinct().ToArray();
+    var reads = notes.reads.Concat(helperNotes.SelectMany(n => n.reads)).Distinct().ToArray();
+    if (writes.Length > 0) step.writes = writes;
+    if (reads.Length > 0) step.reads = reads;
 }
-foreach (var (_, flow) in flows) PruneDrafts(flow.steps);
+foreach (var (_, flow) in flows) PruneDrafts(flow.steps, flow);
 
 var typeIds = types.Select(t => (string)t.GetType().GetProperty("id")!.GetValue(t)!).ToHashSet();
 var json = JsonSerializer.Serialize(new
@@ -289,7 +308,7 @@ return 0;
 void AddFlow(BaseMethodDeclarationSyntax method, IMethodSymbol symbol, SemanticModel model,
     string typeId, string name, string file, string summary)
 {
-    var stepLinks = new List<(FlowStep step, InvocationLinks links)>();
+    var stepLinks = new List<(FlowStep step, InvocationLinks links, MemberAccesses notes, IMethodSymbol[] noteTargets)>();
     var tag = Documentation(symbol)?.Descendants().FirstOrDefault(e => e.Name.LocalName is "flow" or "akış");
     var steps = ReadSteps(method.Body);
     if (tag == null && !HasMarked(steps)) return;
@@ -308,10 +327,14 @@ void AddFlow(BaseMethodDeclarationSyntax method, IMethodSymbol symbol, SemanticM
     InvocationLinks Links(IEnumerable<SyntaxNode> nodes) => ReadInvocations(
         nodes.OfType<InvocationExpressionSyntax>().OrderBy(i => i.Span.End), model);
 
-    void AddStep(List<FlowStep> result, FlowStep step, InvocationLinks links)
+    void AddStep(List<FlowStep> result, FlowStep step, InvocationLinks links, IEnumerable<SyntaxNode> nodes,
+        IMethodSymbol[] noteTargets = null)
     {
         result.Add(step);
-        if (links.targets.Length > 0 || links.raises.Length > 0) stepLinks.Add((step, links));
+        var notes = ReadMemberAccesses(nodes, model);
+        if (links.targets.Length > 0 || links.raises.Length > 0 || notes.writes.Length > 0 || notes.reads.Length > 0
+            || noteTargets is { Length: > 0 })
+            stepLinks.Add((step, links, notes, noteTargets));
     }
 
     // Our own methods a step runs, as "Type.Member" keys, so the page can show their descriptions.
@@ -344,20 +367,23 @@ void AddFlow(BaseMethodDeclarationSyntax method, IMethodSymbol symbol, SemanticM
                 switch (marker.Groups[1].Value)
                 {
                     case "ask" or "soru" when statement is IfStatementSyntax question:
-                        var condition = Links(CodeNodes(question.Condition));
+                        var questionNodes = CodeNodes(question.Condition);
+                        var condition = Links(questionNodes);
                         AddStep(result, new("ask", label, note, line)
                         {
                             yes = ReadSteps(question.Statement), no = ReadSteps(question.Else?.Statement),
                             uses = Uses(condition.targets),
-                        }, condition);
+                        }, condition, questionNodes);
                         return;
                     case "loop" or "tekrar" when loopBody != null:
+                        var loopNodes = statement.ChildNodes().Where(n => n != loopBody).SelectMany(CodeNodes);
                         AddStep(result, new("loop", label, note, line) { body = ReadSteps(loopBody) },
-                            Links(statement.ChildNodes().Where(n => n != loopBody).SelectMany(CodeNodes)));
+                            Links(loopNodes), loopNodes);
                         return;
                     case "":
-                        var links = Links(CodeNodes(statement));
-                        AddStep(result, new("do", label, note, line) { uses = Uses(links.targets) }, links);
+                        var actionNodes = CodeNodes(statement);
+                        var links = Links(actionNodes);
+                        AddStep(result, new("do", label, note, line) { uses = Uses(links.targets) }, links, actionNodes);
                         AddTransfer(statement, result);
                         return;
                 }
@@ -366,9 +392,10 @@ void AddFlow(BaseMethodDeclarationSyntax method, IMethodSymbol symbol, SemanticM
             {
                 var yes = ReadSteps(plain.Statement);
                 var no = ReadSteps(plain.Else?.Statement);
-                var condition = Links(CodeNodes(plain.Condition));
+                var nodes = CodeNodes(plain.Condition);
+                var condition = Links(nodes);
                 AddStep(result, new("ask", Readable(plain.Condition) + "?", "", Line(statement))
-                    { yes = yes, no = no, draft = true, uses = Uses(condition.targets) }, condition);
+                    { yes = yes, no = no, draft = true, uses = Uses(condition.targets) }, condition, nodes);
                 return;
             }
             var (loopLabel, plainBody) = statement switch
@@ -382,8 +409,9 @@ void AddFlow(BaseMethodDeclarationSyntax method, IMethodSymbol symbol, SemanticM
             if (plainBody != null)
             {
                 var body = ReadSteps(plainBody);
+                var nodes = statement.ChildNodes().Where(n => n != plainBody).SelectMany(CodeNodes);
                 AddStep(result, new("loop", loopLabel, "", Line(statement)) { body = body, draft = true },
-                    Links(statement.ChildNodes().Where(n => n != plainBody).SelectMany(CodeNodes)));
+                    Links(nodes), nodes);
                 return;
             }
             if (marker == null && statement is SwitchStatementSyntax choice)
@@ -392,25 +420,153 @@ void AddFlow(BaseMethodDeclarationSyntax method, IMethodSymbol symbol, SemanticM
                 if (!sections.OfType<StatementSyntax>().Any(s => s is not LocalFunctionStatementSyntax && FlowMarker(s) != null))
                 {
                     var links = ReadInvocations(sections.OfType<InvocationExpressionSyntax>(), model);
-                    AddStep(result, new("choice", Readable(choice.Expression) + "?", "", Line(statement)) { draft = true }, links);
+                    var selector = CodeNodes(choice.Expression);
+                    AddStep(result, new("choice", Readable(choice.Expression) + "?", "", Line(statement)) { draft = true },
+                        links, selector.Concat(sections), Links(selector).targets.Concat(links.targets).ToArray());
                     return;
                 }
             }
             if (marker == null && statement is not (BlockSyntax or SwitchStatementSyntax or TryStatementSyntax))
             {
-                var links = Links(statement.ChildNodes().Where(n => n is not StatementSyntax)
-                    .SelectMany(CodeNodes));
-                if (links.targets.Length > 0 || links.raises.Length > 0)
-                    AddStep(result, new("do", "", "", Line(statement)) { draft = true }, links);
+                var nodes = statement.ChildNodes().Where(n => n is not StatementSyntax).SelectMany(CodeNodes);
+                var links = Links(nodes);
+                var notes = ReadMemberAccesses(nodes, model);
+                // a line that only leaves a note still gets a (pruned) draft box, so the note moves to a box beside it
+                if (links.targets.Length > 0 || links.raises.Length > 0 || notes.writes.Length > 0 || notes.reads.Length > 0)
+                    AddStep(result, new("do", "", "", Line(statement)) { draft = true }, links, nodes);
             }
             AddTransfer(statement, result);
         }
         foreach (var child in node.ChildNodes()) Visit(child, result);
     }
+
+    void AddTransfer(StatementSyntax statement, List<FlowStep> steps)
+    {
+        switch (statement)
+        {
+            case ReturnStatementSyntax { Expression: { } expression }:
+                var nodes = CodeNodes(expression);
+                AddStep(steps, new("end", "Ends here", "", Line(statement)), new([], []), nodes, Links(nodes).targets);
+                break;
+            case ReturnStatementSyntax: steps.Add(new("end", "Ends here", "", Line(statement))); break;
+            case ContinueStatementSyntax: steps.Add(new("next", "Skip to next", "", Line(statement))); break;
+            case BreakStatementSyntax when statement.Ancestors().FirstOrDefault(a => a is SwitchSectionSyntax or ForStatementSyntax
+                or CommonForEachStatementSyntax or WhileStatementSyntax or DoStatementSyntax) is not SwitchSectionSyntax:
+                steps.Add(new("break", "Leave the loop", "", Line(statement))); break;
+        }
+    }
 }
 
 static IEnumerable<SyntaxNode> CodeNodes(SyntaxNode node) => node.DescendantNodesAndSelf(n =>
     n is not (AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax));
+
+MemberAccesses ReadMemberAccesses(IEnumerable<SyntaxNode> nodes, SemanticModel model)
+{
+    var writes = new List<string>();
+    var reads = new List<string>();
+    foreach (var node in nodes)
+    {
+        if (node is not (IdentifierNameSyntax or MemberAccessExpressionSyntax or MemberBindingExpressionSyntax
+            or ElementAccessExpressionSyntax or ElementBindingExpressionSyntax)) continue;
+        if (node.Parent is MemberAccessExpressionSyntax access && access.Name == node
+            || node.Parent is MemberBindingExpressionSyntax binding && binding.Name == node) continue;
+
+        var symbol = model.GetSymbolInfo(node).Symbol;
+        if (symbol is not (IFieldSymbol or IPropertySymbol) || !IsOurs(symbol.ContainingType)) continue;
+
+        var expression = AccessTarget(node);
+        var receiver = expression.Parent is ConditionalAccessExpressionSyntax conditional && conditional.Expression == expression
+            ? conditional.WhenNotNull : expression.Parent;
+        var element = receiver switch
+        {
+            ElementAccessExpressionSyntax e when e.Expression == expression => e,
+            ElementBindingExpressionSyntax e => e,
+            _ => (ExpressionSyntax)null,
+        };
+        var assigned = IsWriteTarget(expression);
+        var mutated = (element != null && IsWriteTarget(AccessTarget(element)))
+            || IsCollectionMutation(expression, receiver, symbol);
+        var write = assigned || mutated;
+
+        if (symbol is IPropertySymbol property)
+        {
+            var (getter, setter) = BackingFields(property.OriginalDefinition);
+            symbol = (ISymbol)(assigned ? setter : getter) ?? property;
+        }
+        if (symbol is IFieldSymbol field && (field.IsConst || field.IsStatic && field.IsReadOnly)) continue;
+        (write ? writes : reads).Add($"{Id(symbol.ContainingType)}.{symbol.Name}");
+    }
+    return new(writes.Distinct().ToArray(), reads.Distinct().ToArray());
+}
+
+// Parentheses and null suppression leave the accessed member unchanged.
+static SyntaxNode AccessTarget(SyntaxNode node)
+{
+    while (node.Parent is ParenthesizedExpressionSyntax
+        || node.Parent is PostfixUnaryExpressionSyntax postfix && postfix.IsKind(SyntaxKind.SuppressNullableWarningExpression))
+        node = node.Parent;
+    return node;
+}
+
+static bool IsWriteTarget(SyntaxNode node)
+{
+    // A tuple on the left of a deconstruction assignment writes each of its targets.
+    while (node.Parent is ArgumentSyntax { Parent: TupleExpressionSyntax tuple })
+        node = AccessTarget(tuple);
+    return node.Parent switch
+    {
+        AssignmentExpressionSyntax assignment => assignment.Left == node,
+        PrefixUnaryExpressionSyntax prefix => prefix.IsKind(SyntaxKind.PreIncrementExpression) || prefix.IsKind(SyntaxKind.PreDecrementExpression),
+        PostfixUnaryExpressionSyntax postfix => postfix.IsKind(SyntaxKind.PostIncrementExpression) || postfix.IsKind(SyntaxKind.PostDecrementExpression),
+        _ => false,
+    };
+}
+
+bool IsCollectionMutation(SyntaxNode expression, SyntaxNode receiver, ISymbol symbol)
+{
+    // Conditional calls have a member binding in place of a normal receiver access.
+    if (receiver is InvocationExpressionSyntax { Expression: MemberBindingExpressionSyntax conditional })
+        receiver = conditional;
+    var name = receiver switch
+    {
+        MemberAccessExpressionSyntax access when access.Expression == expression => access.Name,
+        MemberBindingExpressionSyntax binding => binding.Name,
+        _ => null,
+    };
+    if (name == null || receiver.Parent is not InvocationExpressionSyntax invocation || invocation.Expression != receiver
+        || !collectionMutators.Contains(name.Identifier.ValueText)) return false;
+
+    var type = symbol is IFieldSymbol field ? field.Type : ((IPropertySymbol)symbol).Type;
+    return !IsOurs(type) && (type.SpecialType == SpecialType.System_Collections_IEnumerable
+        || type.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable));
+}
+
+(IFieldSymbol getter, IFieldSymbol setter) BackingFields(IPropertySymbol property)
+{
+    if (backingFields.TryGetValue(property, out var fields)) return fields;
+    foreach (var reference in property.DeclaringSyntaxReferences)
+    {
+        if (reference.GetSyntax() is not PropertyDeclarationSyntax declaration) continue;
+        var model = compilation.GetSemanticModel(declaration.SyntaxTree);
+        var getter = declaration.AccessorList?.Accessors.FirstOrDefault(a => a.IsKind(SyntaxKind.GetAccessorDeclaration));
+        var setter = declaration.AccessorList?.Accessors.FirstOrDefault(a => a.IsKind(SyntaxKind.SetAccessorDeclaration)
+            || a.IsKind(SyntaxKind.InitAccessorDeclaration));
+        var returned = declaration.ExpressionBody?.Expression ?? getter?.ExpressionBody?.Expression
+            ?? (getter?.Body?.Statements is [ReturnStatementSyntax ret] ? ret.Expression : null);
+        var assigned = setter?.ExpressionBody?.Expression
+            ?? (setter?.Body?.Statements is [ExpressionStatementSyntax statement] ? statement.Expression : null);
+        fields.getter ??= SourceField(returned);
+        if (assigned is AssignmentExpressionSyntax assignment) fields.setter ??= SourceField(assignment.Left);
+
+        IFieldSymbol SourceField(ExpressionSyntax expression)
+        {
+            while (expression is ParenthesizedExpressionSyntax parens) expression = parens.Expression;
+            return expression != null && model.GetSymbolInfo(expression).Symbol is IFieldSymbol field
+                && IsOurs(field.ContainingType) ? field : null;
+        }
+    }
+    return backingFields[property] = fields;
+}
 
 static IMethodSymbol MethodDefinition(IMethodSymbol method)
 {
@@ -475,17 +631,31 @@ IEnumerable<IMethodSymbol> ReachableMethods(IMethodSymbol[] targets)
     }
 }
 
-static void PruneDrafts(List<FlowStep> steps)
+// A removed draft step hands its shared notes to the nearest kept step beside it, else to its parent,
+// so a note written on an unmarked line (e.g. "LastAttacker = attacker;") is not lost with its box.
+static void PruneDrafts(List<FlowStep> steps, IHasNotes parent)
 {
     if (steps == null) return;
     foreach (var step in steps)
     {
-        PruneDrafts(step.yes);
-        PruneDrafts(step.no);
-        PruneDrafts(step.body);
+        PruneDrafts(step.yes, step);
+        PruneDrafts(step.no, step);
+        PruneDrafts(step.body, step);
     }
-    steps.RemoveAll(s => s.draft == true && s.calls == null && (s.kind == "choice" || (s.triggers == null
-        && s.yes is not { Count: > 0 } && s.no is not { Count: > 0 } && s.body is not { Count: > 0 })));
+    static bool Gone(FlowStep s) => s.draft == true && s.calls == null && (s.kind == "choice" || (s.triggers == null
+        && s.yes is not { Count: > 0 } && s.no is not { Count: > 0 } && s.body is not { Count: > 0 }));
+    static bool Holds(FlowStep s) => !Gone(s) && s.kind is not ("end" or "next" or "break");
+    for (var i = 0; i < steps.Count; i++)
+    {
+        var step = steps[i];
+        if (!Gone(step) || (step.reads == null && step.writes == null)) continue;
+        IHasNotes into = steps.Take(i).LastOrDefault(Holds) ?? steps.Skip(i + 1).FirstOrDefault(Holds) ?? parent;
+        into.reads = Union(into.reads, step.reads);
+        into.writes = Union(into.writes, step.writes);
+    }
+    steps.RemoveAll(Gone);
+
+    static string[] Union(string[] a, string[] b) => b == null ? a : (a ?? Array.Empty<string>()).Union(b).ToArray();
 }
 
 static bool HasMarked(List<FlowStep> steps) => steps != null && steps.Any(s =>
@@ -528,18 +698,6 @@ Match FlowMarker(StatementSyntax statement)
         if (marker.Success && !string.IsNullOrWhiteSpace(marker.Groups[2].Value)) return marker;
     }
     return null;
-}
-
-static void AddTransfer(StatementSyntax statement, List<FlowStep> steps)
-{
-    switch (statement)
-    {
-        case ReturnStatementSyntax: steps.Add(new("end", "Ends here", "", Line(statement))); break;
-        case ContinueStatementSyntax: steps.Add(new("next", "Skip to next", "", Line(statement))); break;
-        case BreakStatementSyntax when statement.Ancestors().FirstOrDefault(a => a is SwitchSectionSyntax or ForStatementSyntax
-            or CommonForEachStatementSyntax or WhileStatementSyntax or DoStatementSyntax) is not SwitchSectionSyntax:
-            steps.Add(new("break", "Leave the loop", "", Line(statement))); break;
-    }
 }
 
 static int Line(SyntaxNode node) => node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
@@ -753,16 +911,25 @@ static string Id(ITypeSymbol t) => t.OriginalDefinition.ToDisplayString(SymbolDi
 
 sealed record InvocationLinks(IMethodSymbol[] targets, IEventSymbol[] raises);
 
+sealed record MemberAccesses(string[] writes, string[] reads);
+
 sealed record FlowTrigger(string flow, string @event);
 
 sealed record FlowEntry(string id, string title, string typeId, string method, string file, int line, string summary,
-    bool listed, List<FlowStep> steps, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string unity)
+    bool listed, List<FlowStep> steps, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string unity) : IHasNotes
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string> events { get; set; }
+    // shared notes of lines that have no box of their own and no box beside them
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[] writes { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[] reads { get; set; }
 }
 
-sealed record FlowStep(string kind, string label, string note, int line)
+interface IHasNotes { string[] reads { get; set; } string[] writes { get; set; } }
+
+sealed record FlowStep(string kind, string label, string note, int line) : IHasNotes
 {
     public string label { get; set; } = label;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -779,4 +946,8 @@ sealed record FlowStep(string kind, string label, string note, int line)
     public List<FlowStep> body { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? draft { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[] writes { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[] reads { get; set; }
 }
