@@ -1259,34 +1259,54 @@ function renderSharedPileDetail(keys, side, step) {
   detail.scrollTop = 0;
 }
 
-const SHARED_MAX_W = 260, SHARED_GAP = 36, SHARED_STEP_Y = 34;
+const SHARED_MAX_W = 260, SHARED_GAP = 36;
+
+// Size of one side's card or pile (2+ notes), used both before and after layout. top/bottom are from the step centre.
+function sharedSide(items, side) {
+  if (!items.length) return null;
+  const arrow = side === 'left' ? '←' : '→';
+  const pile = items.length >= 2;
+  let label;
+  if (pile) {
+    const names = items.slice(0, 2).map(x => shortKey(x.key)).join(', ');
+    const rest = items.length > 2 ? `, +${items.length - 2}` : '';
+    label = `📝 ${items.length} notes ${arrow} ${names}${rest}`;
+  } else {
+    label = `📝 ${shortKey(items[0].key)} ${arrow} ${formatFlowTitles(items[0].flows)}`;
+  }
+  const tw = textW(label, `500 12px ${MAP_FONT}`);
+  const w = Math.min(SHARED_MAX_W, Math.max(80, tw + 20));
+  const wrap = w - 16;
+  const h = 12 + Math.max(1, Math.ceil(tw / wrap)) * 15;
+  const back = pile ? 10 : 0;
+  return { pile, label, w, h, wrap, reach: w + back, top: -h / 2 - back, bottom: h / 2 };
+}
 
 function drawSharedNotes(flow) {
   if (!flowCy || sharedNotesMode === 'off') return;
   const stepNodes = flowCy.nodes().filter(n => n.data('step') && !n.hasClass('enter'));
+  const taken = stepNodes.map(n => {
+    const { x, y } = n.position(), w = n.data('w') / 2, h = n.data('h') / 2;
+    return { x1: x - w, x2: x + w, y1: y - h, y2: y + h };
+  });
   let idx = 0;
-  const sizeBox = label => {
-    const tw = textW(label, `500 12px ${MAP_FONT}`);
-    const w = Math.min(SHARED_MAX_W, Math.max(80, tw + 20));
-    const wrap = w - 16;
-    const lines = Math.max(1, Math.ceil(tw / wrap));
-    return { w, h: 12 + lines * 15, wrap };
-  };
   const placeSide = (node, items, side) => {
-    if (!items.length) return;
-    const pos = node.position(), stepW = node.data('w');
-    const arrow = side === 'left' ? '←' : '→';
-    if (items.length >= 2) {
-      const names = items.slice(0, 2).map(x => shortKey(x.key)).join(', ');
-      const rest = items.length > 2 ? `, +${items.length - 2}` : '';
-      const label = `📝 ${items.length} notes ${arrow} ${names}${rest}`;
-      const { w, h, wrap } = sizeBox(label);
+    const s = sharedSide(items, side);
+    if (!s) return;
+    const pos = node.position(), dx = side === 'left' ? -1 : 1;
+    // Layout only separates boxes of one row, so slide outwards past anything still in the way.
+    let near = pos.x + dx * (node.data('w') / 2 + SHARED_GAP), area, hit;
+    do {
+      const far = near + dx * s.reach;
+      area = { x1: Math.min(near, far), x2: Math.max(near, far), y1: pos.y + s.top, y2: pos.y + s.bottom };
+      hit = taken.find(t => area.x1 < t.x2 && area.x2 > t.x1 && area.y1 < t.y2 && area.y2 > t.y1);
+      if (hit) near = side === 'left' ? hit.x1 - 12 : hit.x2 + 12;
+    } while (hit);
+    taken.push(area);
+    const { label, w, h, wrap } = s;
+    const x = near + dx * w / 2, y = pos.y;
+    if (s.pile) {
       const id = `sn-${idx++}`;
-      const x = side === 'left'
-        ? pos.x - stepW / 2 - SHARED_GAP - w / 2
-        : pos.x + stepW / 2 + SHARED_GAP + w / 2;
-      const y = pos.y;
-      const dx = side === 'left' ? -1 : 1;
       for (const offset of [10, 5]) {
         flowCy.add({
           data: { id: `${id}-b${offset}`, label: '', w, h },
@@ -1308,32 +1328,16 @@ function drawSharedNotes(flow) {
       });
       return;
     }
-    const boxes = items.map(({ key, flows }) => {
-      const label = `📝 ${shortKey(key)} ${arrow} ${formatFlowTitles(flows)}`;
-      return { key, label, ...sizeBox(label) };
+    const id = `sn-${idx++}`;
+    flowCy.add({
+      data: { id, sharedKey: items[0].key, label, w, h, wrap },
+      classes: 'sharedNote',
+      position: { x, y },
+      grabbable: false,
     });
-    const ys = [0];
-    for (let i = 1; i < boxes.length; i++) {
-      const gap = Math.max(SHARED_STEP_Y, (boxes[i - 1].h + boxes[i].h) / 2 + 6);
-      ys.push(ys[i - 1] + gap);
-    }
-    const mid = (ys[0] + ys[ys.length - 1]) / 2;
-    boxes.forEach((b, i) => {
-      const id = `sn-${idx++}`;
-      const x = side === 'left'
-        ? pos.x - stepW / 2 - SHARED_GAP - b.w / 2
-        : pos.x + stepW / 2 + SHARED_GAP + b.w / 2;
-      const y = pos.y + ys[i] - mid;
-      flowCy.add({
-        data: { id, sharedKey: b.key, label: b.label, w: b.w, h: b.h, wrap: b.wrap },
-        classes: 'sharedNote',
-        position: { x, y },
-        grabbable: false,
-      });
-      flowCy.add({
-        data: { id: `snl-${id}`, source: side === 'left' ? id : node.id(), target: side === 'left' ? node.id() : id, label: '' },
-        classes: 'sharedNoteLink',
-      });
+    flowCy.add({
+      data: { id: `snl-${id}`, source: side === 'left' ? id : node.id(), target: side === 'left' ? node.id() : id, label: '' },
+      classes: 'sharedNoteLink',
     });
   };
   for (const node of stepNodes) {
@@ -1677,10 +1681,24 @@ async function renderFlow() {
   renderFlowDetail(flow, nodes[0].step, nodes[0].key);
   graph.replaceChildren(el('p', { class: 'empty', role: 'status' }, 'Drawing flow…'));
   try {
+    let maxLeft = 0, maxRight = 0;
+    const children = nodes.map(({ id, step, width, height }) => {
+      const { incoming, outgoing } = stepSharedNotes(flow, step); // both empty when notes are off
+      const l = sharedSide(incoming, 'left'), r = sharedSide(outgoing, 'right');
+      if (!l && !r) return { id, width, height };
+      const left = l ? SHARED_GAP + l.reach + 12 : 0, right = r ? SHARED_GAP + r.reach + 12 : 0;
+      const over = px => px > 0 ? px + 6 : 0;
+      const top = over(Math.max(-(l?.top ?? 0), -(r?.top ?? 0)) - height / 2);
+      const bottom = over(Math.max(l?.bottom ?? 0, r?.bottom ?? 0) - height / 2);
+      maxLeft = Math.max(maxLeft, left);
+      maxRight = Math.max(maxRight, right);
+      return { id, width, height, layoutOptions: { 'elk.margins': `[top=${top},left=${left},bottom=${bottom},right=${right}]` } };
+    });
     const laid = await new ELK().layout({ id: 'flow', layoutOptions: {
       'elk.algorithm': 'layered', 'elk.direction': 'DOWN', 'elk.edgeRouting': 'ORTHOGONAL',
-      'elk.spacing.nodeNode': '30', 'elk.layered.spacing.nodeNodeBetweenLayers': '46',
-    }, children: nodes.map(({ id, width, height }) => ({ id, width, height })),
+      // shortcut: one gap wide enough for the widest notes, as layered may ignore elk.margins; per-pair gaps if flows get too wide.
+      'elk.spacing.nodeNode': String(Math.max(30, maxLeft + maxRight)), 'elk.layered.spacing.nodeNodeBetweenLayers': '46',
+    }, children,
     // "repeat" arrows are laid out pointing down so the loop body sits below its loop box; flipped back after.
     edges: edges.map(e => e.repeat ? { ...e, sources: e.targets, targets: e.sources } : e) });
     for (const e of laid.edges) if (e.repeat) {
