@@ -203,6 +203,7 @@ foreach (var (step, targets) in flowCalls)
     if (ids.Length > 0) step.calls = ids;
 }
 
+var typeIds = types.Select(t => (string)t.GetType().GetProperty("id")!.GetValue(t)!).ToHashSet();
 var json = JsonSerializer.Serialize(new
 {
     generatedAt = DateTime.UtcNow.ToString("o"),
@@ -218,7 +219,8 @@ var json = JsonSerializer.Serialize(new
         compared = previousDir != null,
     },
     types,
-    edges = edges.Select(e => new { from = e.Key.from, to = e.Key.to, kind = e.Key.kind, count = e.Value }),
+    // the site refuses to load if any link points at a type it has no box for
+    edges = edges.Where(e => typeIds.Contains(e.Key.from) && typeIds.Contains(e.Key.to)).Select(e => new { from = e.Key.from, to = e.Key.to, kind = e.Key.kind, count = e.Value }),
     flows = flows.Select(f => f.entry),
 }, new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
 
@@ -591,7 +593,8 @@ static IEnumerable<INamedTypeSymbol> TypeAndArgs(ITypeSymbol t) => t switch
     _ => Enumerable.Empty<INamedTypeSymbol>()
 };
 
-bool IsOurs(ITypeSymbol t) => t.Locations.Any(l => l.IsInSource && l.SourceTree != unityStub);
+// a tuple's location is its (A, B) syntax in our code, but it is not one of our types
+bool IsOurs(ITypeSymbol t) => t is not INamedTypeSymbol { IsTupleType: true } && t.Locations.Any(l => l.IsInSource && l.SourceTree != unityStub);
 
 static string Id(ITypeSymbol t) => t.OriginalDefinition.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat);
 
