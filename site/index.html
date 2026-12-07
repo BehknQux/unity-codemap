@@ -14,7 +14,11 @@
   --g-ai: #ff4fa3; --g-actions: #ff9a3d; --g-game: #1fbfb8; --g-telemetry: #a78bfa; --g-watch: #5aa2f8; --g-editor: #e8a21c;
   --cond: "Barlow Condensed", Barlow, system-ui, sans-serif;
 }
-* { box-sizing: border-box; }
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: rgba(255, 79, 163, .45) transparent; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(255, 79, 163, .45); border-radius: 8px; }
+::-webkit-scrollbar-thumb:hover { background: var(--accent); }
 body { margin: 0; font: 15px/1.5 Barlow, system-ui, sans-serif; color: var(--text); min-height: 100vh;
   background:
     radial-gradient(1100px 650px at 90% -10%, rgba(255, 79, 163, .38), transparent 60%),
@@ -136,6 +140,13 @@ body.noRight main { --rw: 0px; } body.noRight #detail, body.noRight #gripR { dis
 .flowGroupHead { display: flex; align-items: center; gap: 6px; padding: 8px 6px 3px; font: 600 14px var(--cond); text-transform: uppercase;
   letter-spacing: .06em; color: #ffc48f; }
 .flowGroupHead small { color: var(--muted); font-weight: 400; text-transform: none; letter-spacing: 0; font-size: 12px; }
+.flowRootHead { padding: 12px 4px 4px; }
+.flowRootHead:first-child { padding-top: 2px; }
+.flowTrigIcon { color: #ffd23f; margin-right: 5px; font-size: 14px; vertical-align: -1px; }
+.typeLink.active .flowTrigIcon { color: #b87800; }
+.flowEventTag { display: inline-block; font: 600 11px var(--cond); letter-spacing: .04em; padding: 0 5px; border-radius: 3px;
+  margin-left: 6px; background: rgba(255, 210, 63, .16); color: #ffd23f; vertical-align: 1px; }
+.typeLink.active .flowEventTag { background: rgba(184, 120, 0, .14); color: #7a4f00; }
 .flowUses { margin-top: 14px; }
 .notes { margin-top: 10px; }
 .feedback select, .feedback input[type=text], .feedback textarea, #promptDialog textarea { width: 100%; font: inherit; font-size: 14px; color: var(--text);
@@ -1105,22 +1116,36 @@ function setFlowView(active) {
   }
 }
 
+const callTargets = step => (step.calls ?? []).map(id => flowById.get(id)).filter(Boolean);
+const triggerTargets = step => (step.triggers ?? []).map(tr => ({ flow: flowById.get(tr.flow), event: tr.event })).filter(x => x.flow);
+const shortEvent = ev => (ev || '').split('.').pop();
+
 function renderFlowDetail(flow, step, key, writing = false) {
   const detail = document.getElementById('detail');
   const t = byId.get(flow.typeId);
-  const targets = (step.calls ?? []).map(id => flowById.get(id)).filter(Boolean);
+  const targets = callTargets(step);
+  const triggers = triggerTargets(step);
   const flowId = flowPath.map(f => f.id).join('>');
   setRoute(step.kind === 'start' ? { flow: flowId } : { flow: flowId, box: key });
+  const startInfo = step.kind === 'start' ? [
+    flow.unity ? el('p', { class: 'summary' }, `Unity calls this: ${flow.unity}`) : null,
+    flow.events?.length ? el('p', { class: 'summary' }, `Runs when this event is raised: ${flow.events.join(', ')}`) : null,
+  ].filter(Boolean) : [];
   detail.replaceChildren(
     el('div', { class: 'groupHead' }, tile('tree-structure', '--accent'),
       typeChip(flow.typeId, `${t?.name ?? flow.typeId}.${flow.method}`, () => { setFlowView(false); select(flow.typeId); })),
     el('h3', {}, step.label),
+    ...startInfo,
     ...(step.draft ? [el('p', { class: 'summary' }, 'Draft: this box is named from the code itself. A comment above this line in the code gives it a proper name.')] : []),
+    ...(step.draft && step.kind === 'choice' ? [el('p', { class: 'summary' }, 'Runs one of these, depending on the value.')] : []),
     ...(step.note && !usedMembers(step).some(([, m]) => m.summary === step.note) ? [el('p', { class: 'summary' }, step.note)] : []),
     el('div', { class: 'rel' }, sourceLink(flow, step.line)),
     ...(targets.length ? [el('div', { class: 'flowCalls' }, targets.map(target => el('button', {
       type: 'button', onclick: () => enterFlow(target),
     }, el('i', { class: 'ph-fill ph-arrow-bend-down-right' }), `Open flow: ${target.title}`)))] : []),
+    ...(triggers.length ? [el('div', { class: 'flowCalls' }, triggers.map(({ flow: target, event }) => el('button', {
+      type: 'button', onclick: () => enterFlow(target),
+    }, el('i', { class: 'ph-fill ph-lightning' }), `Triggers flow (on ${event}): ${target.title}`)))] : []),
     ...(writing ? [] : usedMembers(step).map(([owner, m]) => el('div', { class: 'flowUses' },
       el('h2', {}, typeChip(owner.id, `${owner.name}.${m.name}`)), renderMember(owner, m)))),
     ...(writing ? [] : [feedbackSection(flow, step.kind === 'start' ? { on: 'flow', key, line: flow.line } : { on: 'step', key, label: step.label, line: step.line })]),
@@ -1249,23 +1274,44 @@ function usedMembers(step) {
   });
 }
 
-// Listed flows as a tree: a flow sits under the flows whose steps open it, in step order,
+const FLOW_ROOT_GROUPS = ['Every frame', 'On start', 'On collision', 'Other Unity calls', 'On event', 'Not connected'];
+function flowRootGroup(flow) {
+  if (flow.unity) {
+    if (['Update', 'LateUpdate', 'FixedUpdate'].includes(flow.unity)) return 'Every frame';
+    if (['Awake', 'Start', 'OnEnable'].includes(flow.unity)) return 'On start';
+    if (/^(OnTrigger|OnCollision)/.test(flow.unity)) return 'On collision';
+    return 'Other Unity calls';
+  }
+  if (flow.events?.length) return 'On event';
+  return 'Not connected';
+}
+
+// Listed flows as a tree: a flow sits under the flows whose steps open or trigger it, in step order,
 // grouped by the step that opens them (one step can open several alternatives).
 function flowTree() {
   const listed = [...flowById.values()].filter(f => f.listed);
   const children = new Map(listed.map(f => [f, []]));
-  const walk = (steps, out) => { for (const s of steps ?? []) {
-    const flows = (s.calls ?? []).map(id => flowById.get(id)).filter(c => c?.listed && !out.some(g => g.flows.includes(c)));
-    if (flows.length) out.push({ step: s, flows: [...new Set(flows)] });
-    walk(s.yes, out); walk(s.no, out); walk(s.body, out);
+  const walk = (steps, out, seen) => { for (const s of steps ?? []) {
+    const calls = callTargets(s).filter(c => c.listed && !seen.has(c) && (seen.add(c), true))
+      .map(flow => ({ flow, via: 'call', event: null }));
+    if (calls.length) out.push({ step: s, links: calls });
+    const trigs = triggerTargets(s).filter(tr => tr.flow.listed && !seen.has(tr.flow) && (seen.add(tr.flow), true))
+      .map(tr => ({ flow: tr.flow, via: 'trigger', event: tr.event }));
+    if (trigs.length) out.push({ step: s, links: trigs });
+    walk(s.yes, out, seen); walk(s.no, out, seen); walk(s.body, out, seen);
   } };
-  for (const f of listed) walk(f.steps, children.get(f));
-  const called = new Set([...children.values()].flat().flatMap(g => g.flows));
-  const node = (f, path) => ({ flow: f, path, groups: children.get(f)
-    .map(g => ({ step: g.step, kids: g.flows.filter(c => !path.includes(c)).map(c => node(c, [...path, c])) }))
+  for (const f of listed) walk(f.steps, children.get(f), new Set());
+  const reached = new Set([...children.values()].flat().flatMap(g => g.links.map(l => l.flow)));
+  const node = (f, path, via = 'call', event = null, group = null) => ({ flow: f, path, via, event, group, groups: children.get(f)
+    .map(g => ({ step: g.step, kids: g.links.filter(l => !path.includes(l.flow)).map(l => node(l.flow, [...path, l.flow], l.via, l.event)) }))
     .filter(g => g.kids.length) });
-  const roots = listed.filter(f => !called.has(f));
-  return (roots.length ? roots : listed.slice(0, 1)).map(f => node(f, [f]));
+  const roots = listed.filter(f => !reached.has(f));
+  const baseRoots = roots.length ? roots : listed.slice(0, 1);
+  const hasRootMeta = [...flowById.values()].some(f => f.unity || f.events?.length);
+  if (!hasRootMeta) return baseRoots.map(f => node(f, [f]));
+  const buckets = new Map(FLOW_ROOT_GROUPS.map(g => [g, []]));
+  for (const f of baseRoots) buckets.get(flowRootGroup(f)).push(f);
+  return FLOW_ROOT_GROUPS.flatMap(g => buckets.get(g).map(f => node(f, [f], 'call', null, g)));
 }
 
 function enterFlow(flow) {
@@ -1273,10 +1319,12 @@ function enterFlow(flow) {
   renderFlow();
 }
 
-// Draft boxes (unmarked ifs and loops) are left out: their inner steps run in line, minus their own exits.
+// Draft ifs and loops are left out: their inner steps run in line, minus their own exits.
+// Draft do/choice steps stay in the chart because they call or trigger other flows.
 function plainSteps(steps) {
   return (steps ?? []).flatMap(step => {
-    if (!step.draft) return [{ ...step, yes: step.yes && plainSteps(step.yes), no: step.no && plainSteps(step.no), body: step.body && plainSteps(step.body) }];
+    if (!step.draft || step.kind === 'do' || step.kind === 'choice')
+      return [{ ...step, yes: step.yes && plainSteps(step.yes), no: step.no && plainSteps(step.no), body: step.body && plainSteps(step.body) }];
     return plainSteps([...(step.yes ?? []), ...(step.no ?? []), ...(step.body ?? [])])
       .filter(s => !['end', 'next', 'break'].includes(s.kind));
   });
@@ -1286,8 +1334,11 @@ function flowElements(flow) {
   const nodes = [], edges = [], keyOf = new Map(), seen = new Map();
   const node = step => {
     const compact = ['end', 'next', 'break', 'finish'].includes(step.kind);
-    const w = Math.min(300, Math.max(compact ? 72 : 134, textW(step.label) + (step.calls?.length ? 56 : 36)));
-    const h = compact ? 30 : textW(step.label) > w - 36 ? 60 : 42;
+    const btnCount = (callTargets(step).length ? 1 : 0) + (triggerTargets(step).length ? 1 : 0);
+    const pad = btnCount === 2 ? 82 : btnCount === 1 ? 56 : 36;
+    const w = Math.min(btnCount === 2 ? 326 : 300, Math.max(compact ? 72 : 134, textW(step.label) + pad));
+    const wrap = w - (btnCount === 2 ? 72 : btnCount === 1 ? 48 : 18);
+    const h = compact ? 30 : textW(step.label) > wrap ? 60 : 42;
     const id = `step${nodes.length}`;
     // Notes find their box by kind + label (not line), so they survive edits elsewhere in the file.
     const base = `${step.kind}:${step.label}`, n = seen.get(base) ?? 0;
@@ -1353,21 +1404,33 @@ async function renderFlow() {
   flowCy = null;
   fit.disabled = true;
   const current = flowPath.map(f => f.id).join('>');
-  const row = ({ flow: item, path, groups }) => {
+  const row = ({ flow: item, path, via, event, group, groups }) => {
     const selected = path.map(f => f.id).join('>') === current;
     const t = byId.get(item.typeId);
-    const kids = groups.flatMap(g => g.kids.length > 1
+    const kids = groups.flatMap(g => g.kids.length > 1 && g.kids[0].via === 'call'
       ? [el('div', { class: 'flowGroupHead', title: `The step "${g.step.label}" runs one of these` },
           el('i', { class: 'ph-fill ph-git-fork' }), g.step.label, el('small', {}, 'one of')),
          el('div', { class: 'flowKids alt' }, g.kids.map(row))]
       : g.kids.map(row));
+    const trigIcon = via === 'trigger' ? el('i', { class: 'ph-fill ph-lightning flowTrigIcon', 'aria-hidden': 'true' }) : null;
+    const trigTag = via === 'trigger'
+      ? el('span', { class: 'flowEventTag', title: `Runs when ${event} is raised here, not called directly` }, `on event ${shortEvent(event)}`)
+      : null;
+    const evSub = path.length === 1 && group === 'On event' && item.events?.length
+      ? el('small', {}, el('i', { class: 'ph-fill ph-lightning flowTrigIcon', 'aria-hidden': 'true' }), item.events.join(', '))
+      : null;
     return el('div', { class: 'flowNode' + (path.length === 1 ? ' root' : '') },
       el('button', { type: 'button', class: 'typeLink' + (selected ? ' active' : ''),
         style: `--c:${cssColor(t ? groupOf(t.group).color : '--muted')}`, 'aria-current': selected ? 'true' : 'false',
-        onclick: () => { flowPath = [...path]; renderFlow(); } }, item.title, el('small', {}, t?.name ?? item.typeId)),
+        onclick: () => { flowPath = [...path]; renderFlow(); } },
+        trigIcon, item.title, trigTag, el('small', {}, t?.name ?? item.typeId), evSub),
       kids.length ? el('div', { class: 'flowKids' }, kids) : null);
   };
-  list.replaceChildren(...flowTree().map(row));
+  let lastGroup = null;
+  list.replaceChildren(...flowTree().flatMap(n => {
+    const head = n.group && n.group !== lastGroup ? (lastGroup = n.group, el('div', { class: 'flowGroupHead flowRootHead' }, n.group)) : null;
+    return head ? [head, row(n)] : [row(n)];
+  }));
   trail.replaceChildren(...flowPath.flatMap((item, index) => [
     index ? el('span', { 'aria-hidden': 'true' }, '›') : null,
     index === flowPath.length - 1 ? el('strong', { 'aria-current': 'page' }, item.title)
@@ -1401,11 +1464,19 @@ async function renderFlow() {
     const elements = nodes.flatMap(({ id, step, key, width: w, height: h }) => {
       const { x, y } = positions.get(id);
       const position = { x: x + w / 2, y: y + h / 2 };
-      const main = { data: { id, step, key, w, h, label: step.label, wrap: w - (step.calls?.length ? 48 : 18) },
-        classes: step.kind + (step.calls?.length ? ' hasCalls' : '') + (step.draft ? ' draft' : ''), position, grabbable: false };
-      if (!step.calls?.length) return [main];
-      return [main, { data: { id: `${id}-enter`, step, key, w: 22, h: 22, label: '↳', wrap: 20 },
-        classes: 'enter', position: { x: x + w - 14, y: position.y }, grabbable: false }];
+      const hasCalls = callTargets(step).length > 0;
+      const hasTriggers = triggerTargets(step).length > 0;
+      const btnCount = (hasCalls ? 1 : 0) + (hasTriggers ? 1 : 0);
+      const wrap = w - (btnCount === 2 ? 72 : btnCount === 1 ? 48 : 18);
+      const main = { data: { id, step, key, w, h, label: step.label, wrap },
+        classes: [step.kind, btnCount === 1 && 'hasCalls', btnCount === 2 && 'hasBoth', step.draft && 'draft'].filter(Boolean).join(' '),
+        position, grabbable: false };
+      const out = [main];
+      if (hasCalls) out.push({ data: { id: `${id}-enter`, step, key, w: 22, h: 22, label: '↳', wrap: 20 },
+        classes: 'enter', position: { x: x + w - (hasTriggers ? 39 : 14), y: position.y }, grabbable: false });
+      if (hasTriggers) out.push({ data: { id: `${id}-trigger`, step, key, w: 22, h: 22, label: '⚡', wrap: 20 },
+        classes: 'enter trigger', position: { x: x + w - 14, y: position.y }, grabbable: false });
+      return out;
     });
     for (const edge of laid.edges) {
       const { id, sources: [source], targets: [target], sections, labels, repeat, branch, key, kind } = edge;
@@ -1429,9 +1500,14 @@ async function renderFlow() {
       if (e.target.hasClass('promptNote')) return showPrompt();
       if (e.target.hasClass('note')) return renderNotesPanel(flow, e.target.data('note'));
       const step = e.target.data('step');
-      const target = step.calls?.length === 1 && flowById.get(step.calls[0]);
-      if (e.target.hasClass('enter') && target) enterFlow(target);
-      else renderFlowDetail(flow, step, e.target.data('key'));
+      if (e.target.hasClass('trigger')) {
+        const trs = triggerTargets(step);
+        if (trs.length === 1) return enterFlow(trs[0].flow);
+      } else if (e.target.hasClass('enter')) {
+        const targets = callTargets(step);
+        if (targets.length === 1) return enterFlow(targets[0]);
+      }
+      renderFlowDetail(flow, step, e.target.data('key'));
     });
     flowCy.on('tap', 'edge', e => { if (!e.target.hasClass('noteLink')) renderArrowDetail(flow, e.target); });
     // Right-click anywhere: a box, an arrow, or empty space, opens a note form for that spot.
@@ -1469,8 +1545,10 @@ function flowStyle() {
       color: '#e6dced', 'font-weight': 500 } },
     { selector: 'node:selected', style: { 'border-width': 3 } },
     { selector: 'node.hasCalls', style: { 'text-margin-x': -10 } },
+    { selector: 'node.hasBoth', style: { 'text-margin-x': -24 } },
     { selector: 'node.enter', style: { shape: 'ellipse', 'background-color': '#271235', 'font-size': 16,
-      'z-index-compare': 'manual', 'z-index': 2 } },
+      'z-index': 20 } }, // above its box: the boxes keep the default z-index
+    { selector: 'node.enter.trigger', style: { 'font-size': 13, 'border-color': '#ffd23f' } },
     { selector: 'edge', style: { width: 1.7, 'curve-style': 'bezier', 'line-color': '#c9b8db',
       'target-arrow-color': '#c9b8db', 'target-arrow-shape': 'triangle', label: 'data(label)', 'font-family': MAP_FONT,
       'font-size': 12, color: '#f6f0fb', 'text-background-color': '#251331', 'text-background-opacity': 1,

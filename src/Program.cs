@@ -62,23 +62,48 @@ var compilation = CSharpCompilation.Create("CodeMap", trees.Append(unityStub),
 
 var unityCallbacks = new HashSet<string> {
     "Awake", "Start", "Update", "FixedUpdate", "LateUpdate", "OnEnable", "OnDisable", "OnDestroy",
+    "OnTriggerEnter", "OnTriggerExit", "OnTriggerStay", "OnCollisionEnter", "OnCollisionExit", "OnCollisionStay",
+    "OnTriggerEnter2D", "OnTriggerExit2D", "OnTriggerStay2D", "OnCollisionEnter2D", "OnCollisionExit2D", "OnCollisionStay2D",
     "OnDrawGizmos", "OnDrawGizmosSelected", "OnValidate", "OnGUI", "OnApplicationQuit", "Reset" };
 
 var (oldTypes, oldMembers) = previousDir != null ? SyntaxKeys(previousDir, parseOptions) : (null, null);
 var types = new List<object>();
 var edges = new Dictionary<(string from, string to, string kind), int>();
-var flows = new List<(IMethodSymbol symbol, object entry)>();
-var flowCalls = new List<(FlowStep step, IMethodSymbol[] targets)>();
+var flows = new List<(IMethodSymbol symbol, FlowEntry entry)>();
+var flowCalls = new List<(FlowStep step, InvocationLinks links)>();
+var methodLinks = new Dictionary<IMethodSymbol, InvocationLinks>(SymbolEqualityComparer.Default);
+var eventHandlers = new Dictionary<IEventSymbol, HashSet<IMethodSymbol>>(SymbolEqualityComparer.Default);
 // "// flow: …", "// flow ask: …", "// flow loop: …"; the Turkish words (akış / soru / tekrar) also work.
 var flowMarker = new Regex(@"^//\s*(?:flow|akış)(?:\s+(ask|loop|soru|tekrar))?\s*:\s*([^|]+)(?:\|(.*))?$");
 
 foreach (var tree in trees)
 {
     var model = compilation.GetSemanticModel(tree);
+    var root = tree.GetRoot();
     var file = Path.GetRelativePath(sourceDir, tree.FilePath).Replace('\\', '/');
     var group = Path.GetDirectoryName(file)!.Replace('\\', '/');
 
-    foreach (var decl in tree.GetRoot().DescendantNodes().OfType<BaseTypeDeclarationSyntax>())
+    foreach (var node in root.DescendantNodes())
+    {
+        if (node is AssignmentExpressionSyntax assignment && assignment.IsKind(SyntaxKind.AddAssignmentExpression)
+            && model.GetSymbolInfo(assignment.Left).Symbol is IEventSymbol subscribed
+            && model.GetSymbolInfo(assignment.Right).Symbol is IMethodSymbol handler)
+        {
+            if (!eventHandlers.TryGetValue(subscribed.OriginalDefinition, out var handlers))
+                eventHandlers[subscribed.OriginalDefinition] = handlers = new(SymbolEqualityComparer.Default);
+            handlers.Add(MethodDefinition(handler));
+        }
+
+        if (node is (BaseMethodDeclarationSyntax or LocalFunctionStatementSyntax or AccessorDeclarationSyntax)
+            && model.GetDeclaredSymbol(node) is IMethodSymbol method)
+        {
+            var links = ReadInvocations(node.ChildNodes().SelectMany(CodeNodes).OfType<InvocationExpressionSyntax>(), model);
+            if (links.targets.Length > 0 || links.raises.Length > 0)
+                methodLinks[MethodDefinition(method)] = links;
+        }
+    }
+
+    foreach (var decl in root.DescendantNodes().OfType<BaseTypeDeclarationSyntax>())
     {
         var type = model.GetDeclaredSymbol(decl);
         if (type == null) continue;
@@ -191,17 +216,49 @@ foreach (var (symbol, _) in flows)
     var id = FlowId(symbol);
     for (var target = symbol; target != null; target = target.OverriddenMethod)
     {
-        if (!flowTargets.TryGetValue(target.OriginalDefinition, out var ids))
-            flowTargets[target.OriginalDefinition] = ids = new List<string>();
+        var definition = MethodDefinition(target);
+        if (!flowTargets.TryGetValue(definition, out var ids))
+            flowTargets[definition] = ids = new List<string>();
         ids.Add(id);
     }
 }
-foreach (var (step, targets) in flowCalls)
+
+var flowsByMethod = flows.ToLookup(f => MethodDefinition(f.symbol), f => f.entry, SymbolEqualityComparer.Default);
+var titlesById = flows.ToLookup(f => f.entry.id, f => f.entry.title);
+var eventTriggers = new Dictionary<IEventSymbol, FlowTrigger[]>(SymbolEqualityComparer.Default);
+foreach (var (raisedEvent, handlers) in eventHandlers)
 {
-    var ids = targets.SelectMany(t => flowTargets.GetValueOrDefault(t.OriginalDefinition) ?? Enumerable.Empty<string>())
+    var eventName = $"{raisedEvent.ContainingType.Name}.{raisedEvent.Name}";
+    var subscribedFlows = handlers.SelectMany(handler => flowsByMethod[handler]).ToArray();
+    foreach (var flow in subscribedFlows)
+    {
+        flow.events ??= new();
+        if (!flow.events.Contains(eventName)) flow.events.Add(eventName);
+    }
+    if (subscribedFlows.Length > 0)
+        eventTriggers[raisedEvent] = subscribedFlows.Select(f => new FlowTrigger(f.id, eventName)).Distinct().ToArray();
+}
+
+foreach (var (step, links) in flowCalls)
+{
+    var reachable = ReachableMethods(links.targets).ToArray();
+    // A draft action can reach a flow through an unmarked helper such as a target selector.
+    var targets = step is { kind: "do", draft: true } ? reachable : links.targets.Select(MethodDefinition);
+    var ids = targets.SelectMany(t => flowTargets.GetValueOrDefault(t) ?? Enumerable.Empty<string>())
         .Distinct().ToArray();
     if (ids.Length > 0) step.calls = ids;
+
+    var raised = links.raises.Concat(reachable.Where(m => !flowsByMethod.Contains(m))
+        .SelectMany(m => methodLinks.GetValueOrDefault(m)?.raises ?? Array.Empty<IEventSymbol>()));
+    var triggers = raised
+        .SelectMany(e => eventTriggers.GetValueOrDefault(e) ?? Array.Empty<FlowTrigger>())
+        .Where(trigger => !ids.Contains(trigger.flow)).Distinct().ToArray();
+    if (triggers.Length > 0) step.triggers = triggers;
+
+    if (step is { kind: "do", draft: true } && (ids.Length > 0 || triggers.Length > 0))
+        step.label = titlesById[ids.Length > 0 ? ids[0] : triggers[0].flow].First();
 }
+foreach (var (_, flow) in flows) PruneDrafts(flow.steps);
 
 var typeIds = types.Select(t => (string)t.GetType().GetProperty("id")!.GetValue(t)!).ToHashSet();
 var json = JsonSerializer.Serialize(new
@@ -232,14 +289,14 @@ return 0;
 void AddFlow(BaseMethodDeclarationSyntax method, IMethodSymbol symbol, SemanticModel model,
     string typeId, string name, string file, string summary)
 {
+    var stepLinks = new List<(FlowStep step, InvocationLinks links)>();
     var tag = Documentation(symbol)?.Descendants().FirstOrDefault(e => e.Name.LocalName is "flow" or "akış");
     var steps = ReadSteps(method.Body);
     if (tag == null && !HasMarked(steps)) return;
-    flows.Add((symbol, new
-    {
-        id = FlowId(symbol), title = tag?.Value.Trim() ?? name, typeId, method = name, file,
-        line = Line(method), summary, listed = tag != null, steps,
-    }));
+    var unity = unityCallbacks.Contains(symbol.Name) ? symbol.Name : null;
+    flows.Add((symbol, new(FlowId(symbol), tag?.Value.Trim() ?? name, typeId, name, file,
+        Line(method), summary, tag != null, steps, unity)));
+    flowCalls.AddRange(stepLinks);
 
     List<FlowStep> ReadSteps(StatementSyntax root)
     {
@@ -248,13 +305,14 @@ void AddFlow(BaseMethodDeclarationSyntax method, IMethodSymbol symbol, SemanticM
         return result;
     }
 
-    IMethodSymbol[] Targets(SyntaxNode node) => node.DescendantNodesAndSelf(n => n is not (AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax))
-        .OfType<InvocationExpressionSyntax>()
-        .OrderBy(i => i.Span.End)
-        .Select(i => model.GetSymbolInfo(i))
-        .Select(info => info.Symbol ?? info.CandidateSymbols.FirstOrDefault())
-        .OfType<IMethodSymbol>()
-        .Select(m => m.ReducedFrom ?? m).ToArray();
+    InvocationLinks Links(IEnumerable<SyntaxNode> nodes) => ReadInvocations(
+        nodes.OfType<InvocationExpressionSyntax>().OrderBy(i => i.Span.End), model);
+
+    void AddStep(List<FlowStep> result, FlowStep step, InvocationLinks links)
+    {
+        result.Add(step);
+        if (links.targets.Length > 0 || links.raises.Length > 0) stepLinks.Add((step, links));
+    }
 
     // Our own methods a step runs, as "Type.Member" keys, so the page can show their descriptions.
     string[] Uses(IMethodSymbol[] targets)
@@ -286,33 +344,31 @@ void AddFlow(BaseMethodDeclarationSyntax method, IMethodSymbol symbol, SemanticM
                 switch (marker.Groups[1].Value)
                 {
                     case "ask" or "soru" when statement is IfStatementSyntax question:
-                        result.Add(new("ask", label, note, line)
+                        var condition = Links(CodeNodes(question.Condition));
+                        AddStep(result, new("ask", label, note, line)
                         {
                             yes = ReadSteps(question.Statement), no = ReadSteps(question.Else?.Statement),
-                            uses = Uses(Targets(question.Condition)),
-                        });
+                            uses = Uses(condition.targets),
+                        }, condition);
                         return;
                     case "loop" or "tekrar" when loopBody != null:
-                        result.Add(new("loop", label, note, line) { body = ReadSteps(loopBody) });
+                        AddStep(result, new("loop", label, note, line) { body = ReadSteps(loopBody) },
+                            Links(statement.ChildNodes().Where(n => n != loopBody).SelectMany(CodeNodes)));
                         return;
                     case "":
-                        var targets = Targets(statement);
-                        var step = new FlowStep("do", label, note, line) { uses = Uses(targets) };
-                        result.Add(step);
-                        if (targets.Length > 0) flowCalls.Add((step, targets));
+                        var links = Links(CodeNodes(statement));
+                        AddStep(result, new("do", label, note, line) { uses = Uses(links.targets) }, links);
                         AddTransfer(statement, result);
                         return;
                 }
             }
-            AddTransfer(statement, result);
-            // Unmarked ifs and loops still show, as draft boxes named from the code itself.
             if (statement is IfStatementSyntax plain)
             {
                 var yes = ReadSteps(plain.Statement);
                 var no = ReadSteps(plain.Else?.Statement);
-                if (yes.Count + no.Count > 0)
-                    result.Add(new("ask", Readable(plain.Condition) + "?", "", Line(statement))
-                        { yes = yes, no = no, draft = true, uses = Uses(Targets(plain.Condition)) });
+                var condition = Links(CodeNodes(plain.Condition));
+                AddStep(result, new("ask", Readable(plain.Condition) + "?", "", Line(statement))
+                    { yes = yes, no = no, draft = true, uses = Uses(condition.targets) }, condition);
                 return;
             }
             var (loopLabel, plainBody) = statement switch
@@ -326,12 +382,110 @@ void AddFlow(BaseMethodDeclarationSyntax method, IMethodSymbol symbol, SemanticM
             if (plainBody != null)
             {
                 var body = ReadSteps(plainBody);
-                if (body.Count > 0) result.Add(new("loop", loopLabel, "", Line(statement)) { body = body, draft = true });
+                AddStep(result, new("loop", loopLabel, "", Line(statement)) { body = body, draft = true },
+                    Links(statement.ChildNodes().Where(n => n != plainBody).SelectMany(CodeNodes)));
                 return;
             }
+            if (marker == null && statement is SwitchStatementSyntax choice)
+            {
+                var sections = choice.Sections.SelectMany(CodeNodes).ToArray();
+                if (!sections.OfType<StatementSyntax>().Any(s => s is not LocalFunctionStatementSyntax && FlowMarker(s) != null))
+                {
+                    var links = ReadInvocations(sections.OfType<InvocationExpressionSyntax>(), model);
+                    AddStep(result, new("choice", Readable(choice.Expression) + "?", "", Line(statement)) { draft = true }, links);
+                    return;
+                }
+            }
+            if (marker == null && statement is not (BlockSyntax or SwitchStatementSyntax or TryStatementSyntax))
+            {
+                var links = Links(statement.ChildNodes().Where(n => n is not StatementSyntax)
+                    .SelectMany(CodeNodes));
+                if (links.targets.Length > 0 || links.raises.Length > 0)
+                    AddStep(result, new("do", "", "", Line(statement)) { draft = true }, links);
+            }
+            AddTransfer(statement, result);
         }
         foreach (var child in node.ChildNodes()) Visit(child, result);
     }
+}
+
+static IEnumerable<SyntaxNode> CodeNodes(SyntaxNode node) => node.DescendantNodesAndSelf(n =>
+    n is not (AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax));
+
+static IMethodSymbol MethodDefinition(IMethodSymbol method)
+{
+    var definition = (method.ReducedFrom ?? method).OriginalDefinition;
+    return definition.PartialDefinitionPart ?? definition;
+}
+
+static IMethodSymbol InvocationTarget(InvocationExpressionSyntax invocation, SemanticModel model)
+{
+    var info = model.GetSymbolInfo(invocation);
+    var method = (info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) as IMethodSymbol;
+    return method?.ReducedFrom ?? method;
+}
+
+static InvocationLinks ReadInvocations(IEnumerable<InvocationExpressionSyntax> invocations, SemanticModel model)
+{
+    var targets = new List<IMethodSymbol>();
+    var raises = new List<IEventSymbol>();
+    foreach (var invocation in invocations)
+    {
+        var target = InvocationTarget(invocation, model);
+        if (target != null) targets.Add(target);
+
+        var raisedEvent = model.GetSymbolInfo(invocation.Expression).Symbol as IEventSymbol;
+        if (raisedEvent == null)
+        {
+            var receiver = invocation.Expression switch
+            {
+                MemberAccessExpressionSyntax access when access.Name.Identifier.ValueText == "Invoke" => access.Expression,
+                MemberBindingExpressionSyntax binding when binding.Name.Identifier.ValueText == "Invoke" =>
+                    invocation.Ancestors().OfType<ConditionalAccessExpressionSyntax>().FirstOrDefault()?.Expression,
+                _ => null,
+            };
+            if (receiver != null) raisedEvent = model.GetSymbolInfo(receiver).Symbol as IEventSymbol;
+        }
+        if (raisedEvent != null) raises.Add(raisedEvent.OriginalDefinition);
+    }
+    return new(targets.ToArray(), raises.ToArray());
+}
+
+IEnumerable<IMethodSymbol> ReachableMethods(IMethodSymbol[] targets)
+{
+    const int maxDepth = 4;
+    var seen = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+    var pending = new Queue<(IMethodSymbol method, int depth)>();
+    Enqueue(targets, 1);
+    while (pending.TryDequeue(out var next))
+    {
+        yield return next.method;
+        if (next.depth < maxDepth && !flowsByMethod.Contains(next.method)
+            && methodLinks.TryGetValue(next.method, out var called))
+            Enqueue(called.targets, next.depth + 1);
+    }
+
+    void Enqueue(IMethodSymbol[] methods, int depth)
+    {
+        foreach (var target in methods)
+        {
+            var method = MethodDefinition(target);
+            if (seen.Add(method)) pending.Enqueue((method, depth));
+        }
+    }
+}
+
+static void PruneDrafts(List<FlowStep> steps)
+{
+    if (steps == null) return;
+    foreach (var step in steps)
+    {
+        PruneDrafts(step.yes);
+        PruneDrafts(step.no);
+        PruneDrafts(step.body);
+    }
+    steps.RemoveAll(s => s.draft == true && s.calls == null && (s.kind == "choice" || (s.triggers == null
+        && s.yes is not { Count: > 0 } && s.no is not { Count: > 0 } && s.body is not { Count: > 0 })));
 }
 
 static bool HasMarked(List<FlowStep> steps) => steps != null && steps.Any(s =>
@@ -441,9 +595,8 @@ List<object> Calls(MemberDeclarationSyntax member, SemanticModel model)
     var list = new List<object>();
     foreach (var inv in member.DescendantNodes().OfType<InvocationExpressionSyntax>().OrderBy(i => i.Span.End))
     {
-        var info = model.GetSymbolInfo(inv);
-        if ((info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is not IMethodSymbol ms) continue;
-        var target = ms.ReducedFrom ?? ms;
+        var target = InvocationTarget(inv, model);
+        if (target == null) continue;
         var owner = target.ContainingType;
         if (owner == null || !IsOurs(owner) || target.MethodKind != MethodKind.Ordinary) continue;
 
@@ -598,10 +751,24 @@ bool IsOurs(ITypeSymbol t) => t is not INamedTypeSymbol { IsTupleType: true } &&
 
 static string Id(ITypeSymbol t) => t.OriginalDefinition.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat);
 
-sealed record FlowStep(string kind, string label, string note, int line)
+sealed record InvocationLinks(IMethodSymbol[] targets, IEventSymbol[] raises);
+
+sealed record FlowTrigger(string flow, string @event);
+
+sealed record FlowEntry(string id, string title, string typeId, string method, string file, int line, string summary,
+    bool listed, List<FlowStep> steps, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string unity)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string> events { get; set; }
+}
+
+sealed record FlowStep(string kind, string label, string note, int line)
+{
+    public string label { get; set; } = label;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[] calls { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FlowTrigger[] triggers { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[] uses { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
