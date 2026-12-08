@@ -70,7 +70,9 @@ var (oldTypes, oldMembers) = previousDir != null ? SyntaxKeys(previousDir, parse
 var types = new List<object>();
 var edges = new Dictionary<(string from, string to, string kind), int>();
 var flows = new List<(IMethodSymbol symbol, FlowEntry entry)>();
-var flowCalls = new List<(FlowStep step, InvocationLinks links, MemberAccesses notes, IMethodSymbol[] noteTargets)>();
+var flowGroups = new Dictionary<IMethodSymbol, string>(SymbolEqualityComparer.Default);
+var flowCalls = new List<(FlowStep step, InvocationLinks links, MemberAccesses notes, IMethodSymbol[] noteTargets,
+    INamedTypeSymbol callingType)>();
 var methodLinks = new Dictionary<IMethodSymbol, InvocationLinks>(SymbolEqualityComparer.Default);
 var methodNotes = new Dictionary<IMethodSymbol, MemberAccesses>(SymbolEqualityComparer.Default);
 var backingFields = new Dictionary<IPropertySymbol, (IFieldSymbol getter, IFieldSymbol setter)>(SymbolEqualityComparer.Default);
@@ -221,16 +223,15 @@ foreach (var tree in trees)
 }
 
 // A virtual call can lead to its own flow and to flows on any of its overrides.
-var flowTargets = new Dictionary<ISymbol, List<string>>(SymbolEqualityComparer.Default);
+var flowTargets = new Dictionary<ISymbol, List<IMethodSymbol>>(SymbolEqualityComparer.Default);
 foreach (var (symbol, _) in flows)
 {
-    var id = FlowId(symbol);
     for (var target = symbol; target != null; target = target.OverriddenMethod)
     {
         var definition = MethodDefinition(target);
-        if (!flowTargets.TryGetValue(definition, out var ids))
-            flowTargets[definition] = ids = new List<string>();
-        ids.Add(id);
+        if (!flowTargets.TryGetValue(definition, out var methods))
+            flowTargets[definition] = methods = new List<IMethodSymbol>();
+        methods.Add(symbol);
     }
 }
 
@@ -250,14 +251,16 @@ foreach (var (raisedEvent, handlers) in eventHandlers)
         eventTriggers[raisedEvent] = subscribedFlows.Select(f => new FlowTrigger(f.id, eventName)).Distinct().ToArray();
 }
 
-foreach (var (step, links, notes, noteTargets) in flowCalls)
+foreach (var (step, links, notes, noteTargets, callingType) in flowCalls)
 {
     var reachable = ReachableMethods(links.targets).ToArray();
     // A draft action can reach a flow through an unmarked helper such as a target selector.
     var targets = step is { kind: "do", draft: true } ? reachable : links.targets.Select(MethodDefinition);
-    var ids = targets.SelectMany(t => flowTargets.GetValueOrDefault(t) ?? Enumerable.Empty<string>())
-        .Distinct().ToArray();
+    var calledFlows = targets.SelectMany(t => flowTargets.GetValueOrDefault(t) ?? Enumerable.Empty<IMethodSymbol>())
+        .DistinctBy(FlowId).ToArray();
+    var ids = calledFlows.Select(FlowId).ToArray();
     if (ids.Length > 0) step.calls = ids;
+    if (ids.Length > 1) step.callGroups = GetCallGroups(calledFlows, callingType);
 
     var raised = links.raises.Concat(reachable.Where(m => !flowsByMethod.Contains(m))
         .SelectMany(m => methodLinks.GetValueOrDefault(m)?.raises ?? Array.Empty<IEventSymbol>()));
@@ -308,10 +311,13 @@ return 0;
 void AddFlow(BaseMethodDeclarationSyntax method, IMethodSymbol symbol, SemanticModel model,
     string typeId, string name, string file, string summary)
 {
-    var stepLinks = new List<(FlowStep step, InvocationLinks links, MemberAccesses notes, IMethodSymbol[] noteTargets)>();
+    var stepLinks = new List<(FlowStep step, InvocationLinks links, MemberAccesses notes, IMethodSymbol[] noteTargets,
+        INamedTypeSymbol callingType)>();
     var tag = Documentation(symbol)?.Descendants().FirstOrDefault(e => e.Name.LocalName is "flow" or "akış");
     var steps = ReadSteps(method.Body);
     if (tag == null && !HasMarked(steps)) return;
+    var group = tag?.Attribute("group")?.Value ?? tag?.Attribute("grup")?.Value;
+    if (!string.IsNullOrWhiteSpace(group)) flowGroups[symbol] = group.Trim();
     var unity = unityCallbacks.Contains(symbol.Name) ? symbol.Name : null;
     flows.Add((symbol, new(FlowId(symbol), tag?.Value.Trim() ?? name, typeId, name, file,
         Line(method), summary, tag != null, steps, unity)));
@@ -334,7 +340,7 @@ void AddFlow(BaseMethodDeclarationSyntax method, IMethodSymbol symbol, SemanticM
         var notes = ReadMemberAccesses(nodes, model);
         if (links.targets.Length > 0 || links.raises.Length > 0 || notes.writes.Length > 0 || notes.reads.Length > 0
             || noteTargets is { Length: > 0 })
-            stepLinks.Add((step, links, notes, noteTargets));
+            stepLinks.Add((step, links, notes, noteTargets, symbol.ContainingType));
     }
 
     // Our own methods a step runs, as "Type.Member" keys, so the page can show their descriptions.
@@ -459,6 +465,125 @@ void AddFlow(BaseMethodDeclarationSyntax method, IMethodSymbol symbol, SemanticM
 
 static IEnumerable<SyntaxNode> CodeNodes(SyntaxNode node) => node.DescendantNodesAndSelf(n =>
     n is not (AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax));
+
+FlowCallGroup[] GetCallGroups(IMethodSymbol[] methods, INamedTypeSymbol callingType)
+{
+    var labeled = methods.Where(flowGroups.ContainsKey).ToArray();
+    if (labeled.Length > 0)
+    {
+        var groups = labeled.GroupBy(m => flowGroups[m])
+            .Select(g => new FlowCallGroup(g.Key, g.Select(FlowId).ToArray())).ToList();
+        if (labeled.Length > methods.Length / 2 && labeled.Length < methods.Length)
+            groups.Add(new("Ungrouped", methods.Where(m => !flowGroups.ContainsKey(m)).Select(FlowId).ToArray()));
+        return groups.ToArray();
+    }
+
+    var baseMethod = OverrideChain(methods[0].OverriddenMethod).FirstOrDefault(candidate =>
+        methods.All(m => OverrideChain(m.OverriddenMethod).Contains(candidate, SymbolEqualityComparer.Default)))
+        ?? OverrideChain(methods[0]).FirstOrDefault(candidate =>
+            methods.All(m => OverrideChain(m).Contains(candidate, SymbolEqualityComparer.Default)));
+    if (baseMethod == null) return null;
+
+    var baseType = baseMethod.ContainingType;
+    var branches = new INamedTypeSymbol[methods.Length];
+    var hasIntermediate = false;
+    for (var i = 0; i < methods.Length; i++)
+    {
+        var branch = methods[i].ContainingType;
+        while (!SymbolEqualityComparer.Default.Equals(branch.OriginalDefinition, baseType) &&
+            branch.BaseType is { } parent &&
+            !SymbolEqualityComparer.Default.Equals(parent.OriginalDefinition, baseType))
+        {
+            hasIntermediate |= IsOurs(parent);
+            branch = parent;
+        }
+        branches[i] = SymbolEqualityComparer.Default.Equals(branch, methods[i].ContainingType)
+            ? baseType : branch.OriginalDefinition;
+    }
+    if (hasIntermediate)
+        return methods.Zip(branches).GroupBy<(IMethodSymbol First, INamedTypeSymbol Second), INamedTypeSymbol>(
+                p => p.Second, SymbolEqualityComparer.Default)
+            .Select(g => new FlowCallGroup(g.Key.Name, g.Select(p => FlowId(p.First)).ToArray(),
+                Id(g.Key), baseType.Name)).ToArray();
+
+    if (!(baseMethod.IsVirtual || baseMethod.IsAbstract || baseMethod.IsOverride) ||
+        methods.Any(m => SymbolEqualityComparer.Default.Equals(MethodDefinition(m), baseMethod))) return null;
+
+    var candidates = new List<(IPropertySymbol property, INamedTypeSymbol enumType, IFieldSymbol[] members)>();
+    foreach (var property in baseType.GetMembers().OfType<IPropertySymbol>())
+    {
+        if (!(property.IsVirtual || property.IsAbstract) ||
+            property.Type is not INamedTypeSymbol { TypeKind: TypeKind.Enum } enumType || !IsOurs(enumType)) continue;
+        var members = methods.Select(m => ReadEnumOverride(m.ContainingType, property, enumType)).ToArray();
+        if (members.All(m => m != null) && members.Select(m => m.ConstantValue).Distinct().Count() > 1)
+            candidates.Add((property, enumType, members));
+    }
+    if (candidates.Count == 0) return null;
+
+    var selected = candidates[0];
+    if (candidates.Count > 1)
+    {
+        var references = callingType.DeclaringSyntaxReferences.SelectMany(reference =>
+        {
+            var declaration = reference.GetSyntax();
+            var model = compilation.GetSemanticModel(declaration.SyntaxTree);
+            return declaration.DescendantNodes(n => n == declaration || n is not BaseTypeDeclarationSyntax)
+                .OfType<SimpleNameSyntax>().Select(n => model.GetSymbolInfo(n).Symbol);
+        }).ToArray();
+        selected = candidates.OrderByDescending(candidate => references.Count(symbol =>
+            SymbolEqualityComparer.Default.Equals(symbol?.OriginalDefinition, candidate.enumType.OriginalDefinition) ||
+            (symbol is IPropertySymbol referenced && InPropertyChain(referenced, candidate.property)))).First();
+    }
+
+    var callsByMember = methods.Zip(selected.members).ToLookup(p => p.Second, p => FlowId(p.First),
+        SymbolEqualityComparer.Default);
+    return selected.enumType.GetMembers().OfType<IFieldSymbol>().Where(callsByMember.Contains)
+        .Select(member => new FlowCallGroup(member.Name, callsByMember[member].ToArray(),
+            Id(selected.enumType), selected.enumType.Name)).ToArray();
+
+    static IEnumerable<IMethodSymbol> OverrideChain(IMethodSymbol method)
+    {
+        for (; method != null; method = method.OverriddenMethod)
+            yield return MethodDefinition(method);
+    }
+
+    static bool InPropertyChain(IPropertySymbol property, IPropertySymbol definition)
+    {
+        for (; property != null; property = property.OverriddenProperty)
+            if (SymbolEqualityComparer.Default.Equals(property.OriginalDefinition, definition)) return true;
+        return false;
+    }
+
+    IFieldSymbol ReadEnumOverride(INamedTypeSymbol type, IPropertySymbol definition, INamedTypeSymbol enumType)
+    {
+        for (; type != null; type = type.BaseType)
+        {
+            var property = type.GetMembers(definition.Name).OfType<IPropertySymbol>()
+                .FirstOrDefault(p => p.GetMethod != null && InPropertyChain(p.OverriddenProperty, definition));
+            if (property == null) continue;
+
+            foreach (var reference in property.DeclaringSyntaxReferences)
+            {
+                if (reference.GetSyntax() is not PropertyDeclarationSyntax declaration) continue;
+                var getter = declaration.AccessorList?.Accessors.FirstOrDefault(a => a.IsKind(SyntaxKind.GetAccessorDeclaration));
+                var expression = declaration.ExpressionBody?.Expression ?? getter?.ExpressionBody?.Expression;
+                var returns = expression != null ? new[] { expression } : getter?.Body == null
+                    ? Array.Empty<ExpressionSyntax>()
+                    : CodeNodes(getter.Body).OfType<ReturnStatementSyntax>().Select(r => r.Expression).ToArray();
+                var model = compilation.GetSemanticModel(declaration.SyntaxTree);
+                var members = returns.Select(e =>
+                {
+                    while (e is ParenthesizedExpressionSyntax parens) e = parens.Expression;
+                    return e != null && model.GetSymbolInfo(e).Symbol is IFieldSymbol { HasConstantValue: true } field &&
+                        SymbolEqualityComparer.Default.Equals(field.ContainingType, enumType) ? field : null;
+                }).Distinct(SymbolEqualityComparer.Default).ToArray();
+                if (members is [IFieldSymbol member]) return (IFieldSymbol)member.OriginalDefinition;
+            }
+            return null;
+        }
+        return null;
+    }
+}
 
 MemberAccesses ReadMemberAccesses(IEnumerable<SyntaxNode> nodes, SemanticModel model)
 {
@@ -915,6 +1040,10 @@ sealed record MemberAccesses(string[] writes, string[] reads);
 
 sealed record FlowTrigger(string flow, string @event);
 
+sealed record FlowCallGroup(string label, string[] calls,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string typeId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string subtitle = null);
+
 sealed record FlowEntry(string id, string title, string typeId, string method, string file, int line, string summary,
     bool listed, List<FlowStep> steps, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string unity) : IHasNotes
 {
@@ -934,6 +1063,8 @@ sealed record FlowStep(string kind, string label, string note, int line) : IHasN
     public string label { get; set; } = label;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string[] calls { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FlowCallGroup[] callGroups { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public FlowTrigger[] triggers { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

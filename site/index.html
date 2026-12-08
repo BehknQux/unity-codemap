@@ -132,9 +132,19 @@ body.noRight main { --rw: 0px; } body.noRight #detail, body.noRight #gripR { dis
 #flowList button { width: 100%; text-align: left; font: 600 15px Barlow, system-ui, sans-serif; text-transform: none;
   letter-spacing: 0; border-top: 0; border-right: 0; border-radius: 0; }
 /* Flow tree: each level hangs off a rail; alternatives sit under the step that picks one of them. */
-#flowList > .flowNode { margin-bottom: 14px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
-#flowList .root > button { font: 700 17px var(--cond); text-transform: uppercase; letter-spacing: .05em; background: rgba(255, 255, 255, .06); }
-#flowList .root > button.active { background: #fff; }
+#flowList .flowNode.root { margin-bottom: 14px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+#flowList .root > .flowRow > button.typeLink { font: 700 17px var(--cond); text-transform: uppercase; letter-spacing: .05em; background: rgba(255, 255, 255, .06); }
+#flowList .root > .flowRow > button.typeLink.active { background: #fff; }
+.flowRow { display: flex; }
+#flowList .flowRow > button.typeLink { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#flowList button.flowCaret { width: 28px; flex: none; justify-content: center; padding: 0; border: 0; border-bottom: 1px solid var(--line); color: var(--muted); }
+#flowList button.flowGroupHead { border: 0; background: none; font: 600 14px var(--cond); text-transform: uppercase; letter-spacing: .06em; overflow-wrap: anywhere; }
+#flowList button.flowGroupHead:hover, #flowList button.flowCaret:hover { background: rgba(255, 255, 255, .08); color: var(--text); }
+#flowList button.flowCaret:focus-visible, #flowList button.flowGroupHead:focus-visible { outline: 2px solid #ffc48f; outline-offset: -2px; }
+.flowCount { margin-left: auto; padding: 0 6px; border-radius: 8px; background: rgba(255, 255, 255, .1); color: var(--muted); font-size: 12px; }
+.flowCount[hidden] { display: none; }
+.flowSubGroup { margin: 4px 0; }
+#flowList .flowSubGroup > button.flowGroupHead { padding: 5px 6px; color: var(--text); background: rgba(255, 255, 255, .07); border: 1px solid var(--line); border-radius: 4px; }
 .flowKids { margin: 0 0 4px 14px; padding-left: 8px; border-left: 2px solid rgba(255, 255, 255, .22); }
 .flowKids.alt { border-left-style: dashed; border-left-color: rgba(255, 154, 61, .6); }
 .flowGroupHead { display: flex; align-items: center; gap: 6px; padding: 8px 6px 3px; font: 600 14px var(--cond); text-transform: uppercase;
@@ -1076,6 +1086,35 @@ let sharedNoteIndex = new Map(), reflexFlows = new Set(), sharedNotesMode = 'all
 let showingFlow = false, flowCy, flowPath = [], flowRender = 0;
 let mapButton, flowButton, mapDetails, mapDetailScroll, mapListScroll;
 const sharedNotesStore = () => notesStore() + '.sharedNotes';
+const flowCollapsedStore = () => notesStore() + '.flowCollapsed';
+let collapsedFlows;
+function loadCollapsedFlows() {
+  if (!collapsedFlows) try { collapsedFlows = new Set(JSON.parse(localStorage.getItem(flowCollapsedStore()) || '[]')); }
+  catch { collapsedFlows = new Set(); }
+  return collapsedFlows;
+}
+function saveCollapsedFlows() {
+  try { localStorage.setItem(flowCollapsedStore(), JSON.stringify([...loadCollapsedFlows()])); } catch { /* storage full or blocked: keep in memory */ }
+}
+
+// Ties a toggle button to the list it folds; only the list DOM changes, the chart is left alone.
+function foldable(key, button, body, count) {
+  const apply = () => {
+    const closed = loadCollapsedFlows().has(key);
+    body.hidden = closed;
+    button.setAttribute('aria-expanded', String(!closed));
+    button.querySelector('.caret').className = `caret ph-fill ph-caret-${closed ? 'right' : 'down'}`;
+    if (count) count.hidden = !closed;
+  };
+  button.addEventListener('click', e => {
+    e.stopPropagation();
+    const set = loadCollapsedFlows();
+    if (!set.delete(key)) set.add(key);
+    saveCollapsedFlows();
+    apply();
+  });
+  apply();
+}
 
 function initFlows(flows) {
   initPrompt();
@@ -1536,8 +1575,17 @@ function flowTree() {
   for (const f of listed) walk(f.steps, children.get(f), new Set());
   const reached = new Set([...children.values()].flat().flatMap(g => g.links.map(l => l.flow)));
   const node = (f, path, via = 'call', event = null, group = null) => ({ flow: f, path, via, event, group, groups: children.get(f)
-    .map(g => ({ step: g.step, kids: g.links.filter(l => !path.includes(l.flow)).map(l => node(l.flow, [...path, l.flow], l.via, l.event)) }))
-    .filter(g => g.kids.length) });
+    .map(g => {
+      let links = g.links.filter(l => !path.includes(l.flow));
+      const callGroups = g.links[0].via === 'call' ? g.step.callGroups ?? [] : [];
+      const subgroups = callGroups.map(cg => ({ label: cg.label, typeId: cg.typeId, subtitle: cg.subtitle,
+        kids: (cg.calls ?? []).map(id => flowById.get(id)).filter(c => c?.listed && !path.includes(c)).map(c => node(c, [...path, c])) }))
+        .filter(sg => sg.kids.length);
+      const grouped = new Set(subgroups.flatMap(sg => sg.kids.map(k => k.flow)));
+      links = links.filter(l => !grouped.has(l.flow)); // what is left is ungrouped
+      return { step: g.step, subgroups, kids: links.map(l => node(l.flow, [...path, l.flow], l.via, l.event)) };
+    })
+    .filter(g => g.kids.length || g.subgroups.length) });
   const roots = listed.filter(f => !reached.has(f));
   const baseRoots = roots.length ? roots : listed.slice(0, 1);
   const hasRootMeta = [...flowById.values()].some(f => f.unity || f.events?.length);
@@ -1626,6 +1674,8 @@ function flowElements(flow) {
   return { nodes, edges };
 }
 
+const caret = () => el('i', { class: 'caret ph-fill ph-caret-down' });
+
 async function renderFlow() {
   const render = ++flowRender;
   const flow = flowPath.at(-1);
@@ -1640,11 +1690,24 @@ async function renderFlow() {
   const row = ({ flow: item, path, via, event, group, groups }) => {
     const selected = path.map(f => f.id).join('>') === current;
     const t = byId.get(item.typeId);
-    const kids = groups.flatMap(g => g.kids.length > 1 && g.kids[0].via === 'call'
-      ? [el('div', { class: 'flowGroupHead', title: `The step "${g.step.label}" runs one of these` },
-          el('i', { class: 'ph-fill ph-git-fork' }), g.step.label, el('small', {}, 'one of')),
-         el('div', { class: 'flowKids alt' }, g.kids.map(row))]
-      : g.kids.map(row));
+    const pathKey = path.map(f => f.id).join('>');
+    const kids = groups.flatMap(g => {
+      if (!g.subgroups.length && !(g.kids.length > 1 && g.kids[0].via === 'call')) return g.kids.map(row);
+      const subs = g.subgroups.map(sg => {
+        const head = el('button', { type: 'button', class: 'flowGroupHead', ...(sg.subtitle ? { title: sg.subtitle } : {}) },
+          caret(), sg.label, el('span', { class: 'flowCount' }, String(sg.kids.length)));
+        const body = el('div', { class: 'flowKids' }, sg.kids.map(row));
+        foldable(`sub:${pathKey}|${g.step.label}|${sg.label}`, head, body);
+        return el('div', { class: 'flowSubGroup' }, head, body);
+      });
+      const total = g.subgroups.reduce((n, sg) => n + sg.kids.length, g.kids.length);
+      const count = el('span', { class: 'flowCount' }, String(total));
+      const head = el('button', { type: 'button', class: 'flowGroupHead', title: `The step "${g.step.label}" runs one of these` },
+        caret(), el('i', { class: 'ph-fill ph-git-fork' }), g.step.label, el('small', {}, 'one of'), count);
+      const body = el('div', { class: 'flowKids alt' }, subs, g.kids.map(row));
+      foldable(`step:${pathKey}|${g.step.label}`, head, body, count);
+      return [head, body];
+    });
     const trigIcon = via === 'trigger' ? el('i', { class: 'ph-fill ph-lightning flowTrigIcon', 'aria-hidden': 'true' }) : null;
     const trigTag = via === 'trigger'
       ? el('span', { class: 'flowEventTag', title: `Runs when ${event} is raised here, not called directly` }, `on event ${shortEvent(event)}`)
@@ -1652,17 +1715,25 @@ async function renderFlow() {
     const evSub = path.length === 1 && group === 'On event' && item.events?.length
       ? el('small', {}, el('i', { class: 'ph-fill ph-lightning flowTrigIcon', 'aria-hidden': 'true' }), item.events.join(', '))
       : null;
+    const name = el('button', { type: 'button', class: 'typeLink' + (selected ? ' active' : ''),
+      style: `--c:${cssColor(t ? groupOf(t.group).color : '--muted')}`, 'aria-current': selected ? 'true' : 'false',
+      onclick: () => { flowPath = [...path]; renderFlow(); } },
+      trigIcon, item.title, trigTag, el('small', {}, t?.name ?? item.typeId), evSub);
+    const body = kids.length ? el('div', { class: 'flowKids' }, kids) : null;
+    const toggle = body ? el('button', { type: 'button', class: 'flowCaret', 'aria-label': `Show or hide what ${item.title} opens` }, caret()) : null;
+    if (body) foldable(`node:${pathKey}`, toggle, body);
     return el('div', { class: 'flowNode' + (path.length === 1 ? ' root' : '') },
-      el('button', { type: 'button', class: 'typeLink' + (selected ? ' active' : ''),
-        style: `--c:${cssColor(t ? groupOf(t.group).color : '--muted')}`, 'aria-current': selected ? 'true' : 'false',
-        onclick: () => { flowPath = [...path]; renderFlow(); } },
-        trigIcon, item.title, trigTag, el('small', {}, t?.name ?? item.typeId), evSub),
-      kids.length ? el('div', { class: 'flowKids' }, kids) : null);
+      el('div', { class: 'flowRow' }, name, toggle), body);
   };
-  let lastGroup = null;
-  list.replaceChildren(...flowTree().flatMap(n => {
-    const head = n.group && n.group !== lastGroup ? (lastGroup = n.group, el('div', { class: 'flowGroupHead flowRootHead' }, n.group)) : null;
-    return head ? [head, row(n)] : [row(n)];
+  const roots = new Map();
+  for (const n of flowTree()) roots.set(n.group, [...roots.get(n.group) ?? [], n]);
+  list.replaceChildren(...[...roots].flatMap(([group, nodes]) => {
+    if (!group) return nodes.map(row);
+    const body = el('div', { class: 'flowRootBody' }, nodes.map(row));
+    const count = el('span', { class: 'flowCount' }, String(body.querySelectorAll('.typeLink').length));
+    const head = el('button', { type: 'button', class: 'flowGroupHead flowRootHead' }, caret(), group, count);
+    foldable(`root:${group}`, head, body, count);
+    return [head, body];
   }));
   trail.replaceChildren(...flowPath.flatMap((item, index) => [
     index ? el('span', { 'aria-hidden': 'true' }, '›') : null,
