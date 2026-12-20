@@ -431,6 +431,23 @@ void AddFlow(BaseMethodDeclarationSyntax method, IMethodSymbol symbol, SemanticM
                         links, selector.Concat(sections), Links(selector).targets.Concat(links.targets).ToArray());
                     return;
                 }
+                // marked steps inside the cases: one real branch per case, so a case never runs on into the next
+                var picked = CodeNodes(choice.Expression).ToArray();
+                var branches = choice.Sections.Select(section =>
+                {
+                    var inside = new List<FlowStep>();
+                    foreach (var inner in section.Statements) Visit(inner, inside);
+                    var names = section.Labels.Select(l => l switch
+                    {
+                        CaseSwitchLabelSyntax c => Readable(c.Value),
+                        CasePatternSwitchLabelSyntax p => Readable(p.Pattern),
+                        _ => "default",
+                    });
+                    return new FlowBranch(string.Join(" / ", names), inside);
+                }).ToList();
+                AddStep(result, new("choice", Readable(choice.Expression) + "?", "", Line(statement)) { draft = true, branches = branches },
+                    Links(picked), picked);
+                return;
             }
             if (marker == null && statement is not (BlockSyntax or SwitchStatementSyntax or TryStatementSyntax))
             {
@@ -438,8 +455,11 @@ void AddFlow(BaseMethodDeclarationSyntax method, IMethodSymbol symbol, SemanticM
                 var links = Links(nodes);
                 var notes = ReadMemberAccesses(nodes, model);
                 // a line that only leaves a note still gets a (pruned) draft box, so the note moves to a box beside it
+                // (its label is only shown if it ends up alone in an if branch, see PruneDrafts)
+                var hint = statement is ExpressionStatementSyntax { Expression: AssignmentExpressionSyntax assign }
+                    ? "Set " + Readable(assign.Left.ToString().Split('.').Last()) : "";
                 if (links.targets.Length > 0 || links.raises.Length > 0 || notes.writes.Length > 0 || notes.reads.Length > 0)
-                    AddStep(result, new("do", "", "", Line(statement)) { draft = true }, links, nodes);
+                    AddStep(result, new("do", hint, "", Line(statement)) { draft = true }, links, nodes);
             }
             AddTransfer(statement, result);
         }
@@ -758,17 +778,27 @@ IEnumerable<IMethodSymbol> ReachableMethods(IMethodSymbol[] targets)
 
 // A removed draft step hands its shared notes to the nearest kept step beside it, else to its parent,
 // so a note written on an unmarked line (e.g. "LastAttacker = attacker;") is not lost with its box.
-static void PruneDrafts(List<FlowStep> steps, IHasNotes parent)
+// Returns the first removed action when a branch is left empty by it, so an `if` can still show that something ran.
+static FlowStep PruneDrafts(List<FlowStep> steps, IHasNotes parent)
 {
-    if (steps == null) return;
+    if (steps == null) return null;
     foreach (var step in steps)
     {
-        PruneDrafts(step.yes, step);
-        PruneDrafts(step.no, step);
+        var yesLost = PruneDrafts(step.yes, step);
+        var noLost = PruneDrafts(step.no, step);
         PruneDrafts(step.body, step);
+        foreach (var branch in step.branches ?? new()) PruneDrafts(branch.steps, step);
+        // Yes and No would both arrow to the same next box; name what the otherwise silent branch does.
+        if (step.kind == "ask" && step.yes.Count == 0 && step.no.Count == 0)
+        {
+            if (yesLost != null) step.yes.Add(new("do", yesLost.label, "", yesLost.line));
+            if (noLost != null) step.no.Add(new("do", noLost.label, "", noLost.line));
+        }
     }
-    static bool Gone(FlowStep s) => s.draft == true && s.calls == null && (s.kind == "choice" || (s.triggers == null
-        && s.yes is not { Count: > 0 } && s.no is not { Count: > 0 } && s.body is not { Count: > 0 }));
+    static bool Gone(FlowStep s) => s.draft == true && s.calls == null && (s.kind == "choice"
+        ? s.branches?.Any(b => b.steps.Count > 0) != true
+        : s.triggers == null && s.yes is not { Count: > 0 } && s.no is not { Count: > 0 } && s.body is not { Count: > 0 });
+    var lost = steps.Count > 0 && steps.All(Gone) ? steps.FirstOrDefault(s => s.kind == "do" && s.label != "") : null;
     static bool Holds(FlowStep s) => !Gone(s) && s.kind is not ("end" or "next" or "break");
     for (var i = 0; i < steps.Count; i++)
     {
@@ -779,6 +809,7 @@ static void PruneDrafts(List<FlowStep> steps, IHasNotes parent)
         into.writes = Union(into.writes, step.writes);
     }
     steps.RemoveAll(Gone);
+    return lost;
 
     static string[] Union(string[] a, string[] b) => b == null ? a : (a ?? Array.Empty<string>()).Union(b).ToArray();
 }
@@ -1056,6 +1087,8 @@ sealed record FlowEntry(string id, string title, string typeId, string method, s
     public string[] reads { get; set; }
 }
 
+sealed record FlowBranch(string label, List<FlowStep> steps);
+
 interface IHasNotes { string[] reads { get; set; } string[] writes { get; set; } }
 
 sealed record FlowStep(string kind, string label, string note, int line) : IHasNotes
@@ -1075,6 +1108,8 @@ sealed record FlowStep(string kind, string label, string note, int line) : IHasN
     public List<FlowStep> no { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<FlowStep> body { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<FlowBranch> branches { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? draft { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
