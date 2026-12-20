@@ -1,6 +1,7 @@
 // Reads the project's C# code with the compiler's own parser and writes codemap.json for the site.
 // Usage: dotnet run --project src -- <sourceDir> <outputJson> [previousSourceDir]
 // With a previous copy of the code, classes and members that did not exist there are marked isNew.
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
@@ -70,6 +71,8 @@ var (oldTypes, oldMembers) = previousDir != null ? SyntaxKeys(previousDir, parse
 var types = new List<object>();
 var edges = new Dictionary<(string from, string to, string kind), int>();
 var flows = new List<(IMethodSymbol symbol, FlowEntry entry)>();
+var scalars = new SortedDictionary<string, object>(StringComparer.Ordinal);
+var tables = new SortedDictionary<string, SortedDictionary<string, double>>(StringComparer.Ordinal);
 var flowGroups = new Dictionary<IMethodSymbol, string>(SymbolEqualityComparer.Default);
 var flowCalls = new List<(FlowStep step, InvocationLinks links, MemberAccesses notes, IMethodSymbol[] noteTargets,
     INamedTypeSymbol callingType)>();
@@ -145,6 +148,8 @@ foreach (var tree in trees)
 
         foreach (var m in memberDecls)
         {
+            ReadValues(m, model, type);
+
             var refs = new SortedSet<string>();
             foreach (var node in m.DescendantNodes())
                 Collect(node, model, typeId, refs);
@@ -301,12 +306,167 @@ var json = JsonSerializer.Serialize(new
     // the site refuses to load if any link points at a type it has no box for
     edges = edges.Where(e => typeIds.Contains(e.Key.from) && typeIds.Contains(e.Key.to)).Select(e => new { from = e.Key.from, to = e.Key.to, kind = e.Key.kind, count = e.Value }),
     flows = flows.Select(f => f.entry),
+    values = new { scalars, tables },
 }, new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
 
 Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
 File.WriteAllText(outputPath, json);
 Console.WriteLine($"codemap: {types.Count} types, {edges.Count} links -> {outputPath}");
 return 0;
+
+void ReadValues(MemberDeclarationSyntax member, SemanticModel model, INamedTypeSymbol type)
+{
+    var readScalars = type.TypeKind is TypeKind.Class or TypeKind.Struct;
+    switch (member)
+    {
+        case FieldDeclarationSyntax field when readScalars:
+            foreach (var variable in field.Declaration.Variables)
+                ReadScalar($"{type.Name}.{variable.Identifier.ValueText}", variable.Initializer?.Value);
+            break;
+        case PropertyDeclarationSyntax property:
+            var key = $"{type.Name}.{property.Identifier.ValueText}";
+            if (readScalars && property.AccessorList?.Accessors.All(a => a.Body == null && a.ExpressionBody == null) == true)
+                ReadScalar(key, property.Initializer?.Value);
+            var propertyBody = (SyntaxNode)property.ExpressionBody ?? property.AccessorList;
+            ReadTable(key, propertyBody, model);
+            break;
+        case MethodDeclarationSyntax method:
+            var methodBody = (SyntaxNode)method.ExpressionBody ?? method.Body;
+            ReadTable($"{type.Name}.{method.Identifier.ValueText}", methodBody, model);
+            break;
+    }
+}
+
+void ReadScalar(string key, ExpressionSyntax initializer)
+{
+    if (scalars.ContainsKey(key) || scalars.ContainsKey(key + ".x"))
+        return;
+
+    initializer = UnwrapValue(initializer);
+    if (TryReadNumber(initializer, out var number))
+        scalars.Add(key, number);
+    else if (initializer is LiteralExpressionSyntax { Token.Value: bool boolean })
+        scalars.Add(key, boolean);
+    else if (initializer is ObjectCreationExpressionSyntax { ArgumentList.Arguments: var arguments } creation)
+    {
+        var vectorName = creation.Type switch
+        {
+            IdentifierNameSyntax name => name.Identifier.ValueText,
+            QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
+            _ => null,
+        };
+        var components = vectorName switch { "Vector2" => "xy", "Vector3" => "xyz", _ => "" };
+        if (components.Length == 0 || arguments.Count != components.Length)
+            return;
+
+        var coordinates = new Dictionary<char, double>();
+        for (var i = 0; i < arguments.Count; i++)
+        {
+            var argument = arguments[i];
+            var name = argument.NameColon?.Name.Identifier.ValueText;
+            var index = name == null ? i : components.IndexOf(name, StringComparison.Ordinal);
+            if (index < 0 || !TryReadNumber(argument.Expression, out var coordinate)
+                || !coordinates.TryAdd(components[index], coordinate))
+                return;
+        }
+        foreach (var (component, coordinate) in coordinates)
+            scalars.Add($"{key}.{component}", coordinate);
+    }
+}
+
+void ReadTable(string key, SyntaxNode body, SemanticModel model)
+{
+    if (body == null || tables.ContainsKey(key))
+        return;
+
+    foreach (var expression in CodeNodes(body).OfType<SwitchExpressionSyntax>())
+    {
+        var rows = new SortedDictionary<string, double>(StringComparer.Ordinal);
+        foreach (var arm in expression.Arms)
+        {
+            var pattern = ValuePatternKey(arm.Pattern, model);
+            if (pattern == null)
+                continue;
+
+            if (TryReadNumber(arm.Expression, out var number))
+                rows.TryAdd(pattern, number);
+            else if (UnwrapValue(arm.Expression) is ConditionalExpressionSyntax conditional
+                && UnwrapValue(conditional.Condition) is BinaryExpressionSyntax comparison
+                && comparison.IsKind(SyntaxKind.EqualsExpression)
+                && model.GetSymbolInfo(UnwrapValue(comparison.Left)).Symbol is IParameterSymbol
+                && UnwrapValue(comparison.Right) is MemberAccessExpressionSyntax enumMember
+                && model.GetSymbolInfo(enumMember).Symbol is null or IFieldSymbol { ContainingType.TypeKind: TypeKind.Enum }
+                && TryReadNumber(conditional.WhenTrue, out var whenTrue)
+                && TryReadNumber(conditional.WhenFalse, out var whenFalse))
+            {
+                rows.TryAdd($"{pattern}.{enumMember.Name.Identifier.ValueText}", whenTrue);
+                rows.TryAdd(pattern, whenFalse);
+            }
+        }
+        if (rows.Count > 0)
+        {
+            tables.Add(key, rows);
+            return;
+        }
+    }
+}
+
+static string ValuePatternKey(PatternSyntax pattern, SemanticModel model)
+{
+    switch (pattern)
+    {
+        case DiscardPatternSyntax:
+            return "_";
+        case ParenthesizedPatternSyntax parenthesized:
+            return ValuePatternKey(parenthesized.Pattern, model);
+        case RecursivePatternSyntax { PositionalPatternClause: { } positional, PropertyPatternClause: null }:
+            var parts = positional.Subpatterns.Select(p => ValuePatternKey(p.Pattern, model)).ToArray();
+            return parts.Length > 0 && parts.All(p => p != null) ? string.Join(".", parts) : null;
+        case ConstantPatternSyntax constant:
+            var expression = UnwrapValue(constant.Expression);
+            if (TryReadNumber(expression, out var number))
+                return number.ToString(CultureInfo.InvariantCulture);
+            if (expression is LiteralExpressionSyntax { Token.Value: string value })
+                return value;
+            var symbol = model.GetSymbolInfo(expression).Symbol;
+            if (symbol is IFieldSymbol { ContainingType.TypeKind: TypeKind.Enum } field)
+                return field.Name;
+            if (symbol == null && expression is MemberAccessExpressionSyntax name)
+                return name.Name.Identifier.ValueText;
+            break;
+    }
+    return null;
+}
+
+static ExpressionSyntax UnwrapValue(ExpressionSyntax expression)
+{
+    while (expression is ParenthesizedExpressionSyntax parenthesized)
+        expression = parenthesized.Expression;
+    return expression;
+}
+
+static bool TryReadNumber(ExpressionSyntax expression, out double value)
+{
+    expression = UnwrapValue(expression);
+    var sign = 1;
+    if (expression is PrefixUnaryExpressionSyntax unary
+        && (unary.IsKind(SyntaxKind.UnaryMinusExpression) || unary.IsKind(SyntaxKind.UnaryPlusExpression)))
+    {
+        sign = unary.IsKind(SyntaxKind.UnaryMinusExpression) ? -1 : 1;
+        expression = UnwrapValue(unary.Operand);
+    }
+
+    value = default;
+    if (expression is not LiteralExpressionSyntax literal || !literal.IsKind(SyntaxKind.NumericLiteralExpression)
+        || literal.ContainsDiagnostics)
+        return false;
+
+    // Keep a float's shortest round-trip representation when widening it for JSON.
+    value = sign * (literal.Token.Value is float single
+        ? double.Parse(single.ToString("R", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture)
+        : Convert.ToDouble(literal.Token.Value, CultureInfo.InvariantCulture));
+    return double.IsFinite(value);
+}
 
 void AddFlow(BaseMethodDeclarationSyntax method, IMethodSymbol symbol, SemanticModel model,
     string typeId, string name, string file, string summary)

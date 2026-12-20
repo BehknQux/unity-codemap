@@ -242,6 +242,67 @@ button.hold:hover { border-color: var(--accent); }
 .graphSkel .skel { height: 38px; }
 .graphSkel.chain { grid-template-columns: minmax(0, 200px); gap: 34px; }
 .srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Custom sections from config.json */
+.viewTabs { flex-wrap: wrap; }
+.showSection #search, .showSection #list, .showSection #flowList, .showSection .mapBtns, .showSection #legend { display: none; }
+.showSection #graph { visibility: hidden; }
+#sectionView { position: absolute; inset: 0; overflow-y: auto; padding: 18px 20px 28px; }
+#sectionView[hidden], #sectionControls[hidden] { display: none; }
+.secTitle { margin: 0; font: 700 30px/1.1 var(--cond); text-transform: uppercase; letter-spacing: .06em; color: #fff; display: flex; align-items: center; gap: 12px; }
+.secIntro { margin: 8px 0 0; color: var(--muted); max-width: 70ch; }
+.secGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 14px; margin-top: 16px; align-items: start; }
+.secCard { min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px 16px; }
+.secCard.wide { grid-column: 1 / -1; }
+.secCard h2 { margin-top: 0; }
+.secSub { margin: -2px 0 8px; font-size: 13px; color: var(--muted); }
+.secError { margin-top: 12px; padding: 8px 10px; border: 1px solid #ff8fb8; border-radius: 6px; color: #ff8fb8; font-size: 13px; }
+.secError[hidden] { display: none; }
+.rankList { display: flex; flex-direction: column; gap: 6px; }
+.rankRow { display: block; width: 100%; text-align: left; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255, 255, 255, .04);
+  font: 15px/1.4 Barlow, system-ui, sans-serif; text-transform: none; letter-spacing: 0; color: var(--text); }
+button.rankRow:hover { background: rgba(255, 255, 255, .12); color: var(--text); border-color: var(--c); }
+.rankRow.win { border-color: var(--c); box-shadow: 0 0 14px color-mix(in srgb, var(--c) 45%, transparent); }
+.rankTop { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.rankScore { margin-left: auto; font: 700 18px var(--cond); font-variant-numeric: tabular-nums; }
+.rankBadge { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: 4px; background: var(--c); color: #1d0d2b; font: 700 12px var(--cond); letter-spacing: .06em; }
+.rankBadge[hidden] { display: none; }
+.rankTrack { display: block; height: 8px; margin-top: 6px; border-radius: 4px; background: rgba(255, 255, 255, .08); }
+.rankBar { display: block; height: 100%; border-radius: 4px; background: var(--c); box-shadow: 0 0 10px var(--c); transition: width .22s cubic-bezier(.22, 1, .36, 1); }
+.rankNote { display: block; margin-top: 4px; font-size: 12px; color: var(--muted); }
+.curveLegend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 6px; font-size: 13px; }
+.curveLegend span { display: inline-flex; align-items: center; gap: 6px; }
+.curveLegend i { width: 12px; height: 4px; border-radius: 2px; background: var(--c); box-shadow: 0 0 8px var(--c); }
+.curveSvg { display: block; width: 100%; height: 260px; user-select: none; -webkit-user-select: none; }
+.curveSvg.scrub { cursor: ew-resize; touch-action: pan-y; }
+.curveSvg text { fill: var(--muted); font: 12px Barlow, system-ui, sans-serif; }
+.curveSvg .gridLine { stroke: var(--line); stroke-width: 1; }
+.curveSvg .series { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.curveSvg .cursorLine { stroke: #fff; stroke-width: 1.2; stroke-dasharray: 4 4; opacity: .7; }
+.curveSvg .dot { stroke: #fff; stroke-width: 1.5; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.kpi { min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: rgba(255, 255, 255, .05); }
+.kpi b { display: block; font: 700 26px/1.2 var(--cond); color: #fff; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.kpi small { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.csTag { display: inline-block; margin-right: 5px; padding: 0 5px; border-radius: 3px; background: rgba(60, 196, 255, .2); color: #3cc4ff; font: 700 11px var(--cond); }
+.presetBar { display: flex; flex-wrap: wrap; gap: 6px; }
+.presetBar button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--ink); }
+.ctl { display: block; padding: 8px 0; border-bottom: 1px solid var(--line); font-weight: 600; }
+.ctlHead { display: flex; align-items: center; gap: 8px; }
+.ctlHead output, .ctlHead input.sw { margin-left: auto; }
+.ctlHead output { font: 700 17px var(--cond); color: var(--accent); font-variant-numeric: tabular-nums; }
+.ctl:active input.sw::after { width: 18px; }
+.ctl:active input.sw:checked::after { left: 14px; }
+.ctl select { width: 100%; margin-top: 6px; font: inherit; font-size: 14px; color: var(--text); background: rgba(0, 0, 0, .25);
+  border: 1px solid rgba(255, 255, 255, .28); border-radius: 4px; padding: 6px 8px; cursor: pointer; }
+.ctl select option { background: #2b0a3d; color: var(--text); }
+.ctl input[type=range] { appearance: none; -webkit-appearance: none; width: 100%; height: 18px; margin: 4px 0 0; background: transparent; cursor: pointer; }
+.ctl input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px;
+  background: linear-gradient(90deg, var(--accent) var(--p, 0%), rgba(255, 255, 255, .18) var(--p, 0%)); }
+.ctl input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -5px; border-radius: 50%; background: #fff;
+  border: 3px solid var(--accent); box-shadow: 0 0 10px var(--accent); }
+.ctl input[type=range]::-moz-range-track { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .18); }
+.ctl input[type=range]::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--accent); }
+.ctl input[type=range]::-moz-range-thumb { width: 10px; height: 10px; border-radius: 50%; background: #fff; border: 3px solid var(--accent); box-shadow: 0 0 10px var(--accent); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after, ::backdrop { animation-duration: .01ms !important; animation-iteration-count: 1 !important;
     transition-duration: 0s !important; transition-delay: 0s !important; }
@@ -269,6 +330,7 @@ button.hold:hover { border-color: var(--accent); }
     <input type="search" id="search" placeholder="Search types, methods, or descriptions" aria-label="Search">
     <div id="list"><div class="skel" aria-hidden="true"></div><div class="skel" aria-hidden="true"></div><div class="skel" aria-hidden="true"></div><div class="skel" aria-hidden="true"></div><div class="skel" aria-hidden="true"></div><div class="skel" aria-hidden="true"></div><div class="skel" aria-hidden="true"></div><div class="skel" aria-hidden="true"></div></div>
     <div id="flowList" hidden></div>
+    <div id="sectionControls" hidden></div>
   </aside>
   <div class="grip" id="gripL" title="Drag to resize. Double-click to close."></div>
   <div id="graphWrap">
@@ -290,6 +352,7 @@ button.hold:hover { border-color: var(--accent); }
       </div>
       <div id="flowGraph" role="group" aria-label="Flowchart"></div>
     </div>
+    <div id="sectionView" hidden></div>
   </div>
   <div class="grip" id="gripR" title="Drag to resize. Double-click to close."></div>
   <section id="detail" aria-live="polite">
@@ -389,6 +452,8 @@ const textW = (s, font = `600 13px ${MAP_FONT}`) => { measureCtx.font = font; re
 let panels = {}, data, cy, byId = new Map(), callers = new Map(), selected = null, selectedEdge = null;
 // Kinds drawn only for the selected class; drawing every call at once turns the map into spaghetti.
 const hiddenKinds = new Set(['calls', 'uses']);
+// Custom sections (config.json "sections"); activeSection is null on the Map and Flows tabs.
+let sections = [], activeSection = null, restoringRoute = false;
 
 // Every branch has its own map; branches.json lists them. ?branch= picks one, main by default.
 const BRANCH = new URLSearchParams(location.search).get('branch') || 'main';
@@ -456,10 +521,11 @@ async function init(d) {
   document.getElementById('mapSkeleton').remove();
   fadeIn(document.getElementById('graph'));
   initFlows(d.flows ?? []);
-  enableMiddleMousePan(document.getElementById('graphWrap'), () => showingFlow ? flowCy : cy);
+  initSections(config?.sections);
+  enableMiddleMousePan(document.getElementById('graphWrap'), () => activeSection ? null : showingFlow ? flowCy : cy);
   document.getElementById('search').addEventListener('input', e => buildList(e.target.value));
   document.getElementById('fitBtn').addEventListener('click', () => { clearSelection(); fitHome(); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !showingFlow) clearSelection(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !showingFlow && !activeSection) clearSelection(); });
 
   await restoreRoute();
 }
@@ -720,7 +786,7 @@ function route(sec, sb, tb) {
 function enableMiddleMousePan(container, current) {
   let last = null;
   container.addEventListener('mousedown', e => {
-    if (e.button !== 1) return;
+    if (e.button !== 1 || !current()) return; // custom sections keep the browser's own middle-button scroll
     e.preventDefault();
     e.stopPropagation();
     last = { x: e.clientX, y: e.clientY };
@@ -761,7 +827,7 @@ function clearSelection() {
 function select(id) {
   const t = byId.get(id);
   if (!t) return;
-  if (showingFlow) setFlowView(false);
+  if (showingFlow || activeSection) setFlowView(false);
   selected = id;
   selectedEdge = null;
   setRoute({ type: id });
@@ -774,9 +840,9 @@ function select(id) {
 const setRoute = params => history.replaceState(null, '', location.pathname + location.search
   + (Object.keys(params).length ? '#' + new URLSearchParams(params) : ''));
 
-async function restoreRoute() {
-  const raw = location.hash.slice(1);
+async function restoreRoute(raw = location.hash.slice(1)) {
   const r = new URLSearchParams(raw.includes('=') ? raw : { type: decodeURIComponent(raw) }); // older links: #TypeId
+  if (sections.some(s => s.id === r.get('section'))) return openSection(r.get('section'), false);
   const path = (r.get('flow') || '').split('>').map(id => flowById.get(id)).filter(Boolean);
   if (path.length) {
     flowPath = path;
@@ -1235,12 +1301,14 @@ function initFlows(flows) {
 }
 
 function placeTabPill() {
-  const on = showingFlow ? flowButton : mapButton;
+  const on = activeSection ? activeSection.button : showingFlow ? flowButton : mapButton;
   Object.assign(tabPill.style, { width: on.offsetWidth + 'px', height: on.offsetHeight + 'px',
     transform: `translate(${on.offsetLeft}px, ${on.offsetTop}px)` });
 }
 
 function setFlowView(active) {
+  const fromSection = !!activeSection && !restoringRoute;
+  if (activeSection) closeSection(); // any move to the Map or Flows leaves a custom section
   if (showingFlow === active) return;
   showingFlow = active;
   const detail = document.getElementById('detail');
@@ -1262,6 +1330,7 @@ function setFlowView(active) {
       const first = flowTree()[0]; // a root: its path is just itself
       if (first) flowPath = [...first.path];
     }
+    if (fromSection && flowPath.length) setRoute({ flow: flowPath.map(f => f.id).join('>') });
     return renderFlow();
   } else {
     ++flowRender;
@@ -2020,6 +2089,544 @@ function flowStyle() {
   ];
 }
 
+// ---------- Custom sections: interactive pages described in config.json ----------
+// Expressions are parsed here into closures; config text is never run as JavaScript.
+const EXPR_TOKEN = /\s*(?:((?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)|'((?:[^'\\]|\\.)*)'|([A-Za-z_]\w*)|(==|!=|<=|>=|&&|\|\||[-+*/!<>?:(),])|(\S))/y;
+const EXPR_FUNCTIONS = { // name: [fewest args, most args, run]
+  min: [1, Infinity, Math.min], max: [1, Infinity, Math.max], abs: [1, 1, Math.abs], sqrt: [1, 1, Math.sqrt],
+  round: [1, 1, Math.round], floor: [1, 1, Math.floor], ceil: [1, 1, Math.ceil], pow: [2, 2, Math.pow],
+  clamp: [3, 3, (x, lo, hi) => Math.min(hi, Math.max(lo, x))], clamp01: [1, 1, x => Math.min(1, Math.max(0, x))],
+  lerp: [3, 3, (a, b, t) => a + (b - a) * t],
+};
+const sameValue = (a, b) => typeof a === typeof b ? a === b
+  : typeof a !== 'string' && typeof b !== 'string' && Number(a) === Number(b);
+const BINARY_OPS = [ // weakest binding first
+  { '||': (a, b) => () => !!(a() || b()) },
+  { '&&': (a, b) => () => !!(a() && b()) },
+  { '==': (a, b) => () => sameValue(a(), b()), '!=': (a, b) => () => !sameValue(a(), b()) },
+  { '<': (a, b) => () => a() < b(), '<=': (a, b) => () => a() <= b(), '>': (a, b) => () => a() > b(), '>=': (a, b) => () => a() >= b() },
+  { '+': (a, b) => () => Number(a()) + Number(b()), '-': (a, b) => () => Number(a()) - Number(b()) },
+  { '*': (a, b) => () => Number(a()) * Number(b()), '/': (a, b) => () => Number(a()) / Number(b()) },
+];
+const ownValue = (object, key) => object && Object.hasOwn(object, key) ? object[key] : undefined;
+
+function readCs(env, key, fallback = 0) {
+  const found = ownValue(data.values?.scalars, key);
+  const value = found ?? fallback;
+  env.reads?.set('cs:' + key, { name: key, value, missing: found === undefined });
+  return value;
+}
+
+function readTable(env, name, args) {
+  const hasFallback = args.length && typeof args.at(-1) === 'number';
+  const fallback = hasFallback ? args.at(-1) : 0;
+  const keys = (hasFallback ? args.slice(0, -1) : args).map(String);
+  const table = ownValue(data.values?.tables, name);
+  const tries = [...keys.map((_, i) => keys.slice(0, keys.length - i).join('.')), '_'];
+  const hit = tries.find(k => ownValue(table, k) !== undefined);
+  const value = hit === undefined ? fallback : table[hit];
+  env.reads?.set(`tbl:${name}:${keys.join('.')}`, { name, key: keys.join('.'), hit, value, missing: hit === undefined });
+  return value;
+}
+
+// Returns run(env) for an expression; env = { vars: Map, reads: Map | null }. Throws on bad syntax.
+function compileExpr(source) {
+  const tokens = [];
+  const text = String(source);
+  EXPR_TOKEN.lastIndex = 0;
+  for (let m; (m = EXPR_TOKEN.exec(text));) {
+    if (m[5] !== undefined) throw new Error(`unexpected "${m[5]}"`);
+    tokens.push(m[1] !== undefined ? { value: Number(m[1]) } : m[2] !== undefined ? { value: m[2].replace(/\\(.)/g, '$1') }
+      : m[3] !== undefined ? { name: m[3] } : { op: m[4] });
+  }
+  let at = 0, env;
+  const eat = op => tokens[at]?.op === op && !!++at;
+  const need = op => { if (!eat(op)) throw new Error(`expected "${op}"`); };
+  const ternary = () => {
+    const test = binary(0);
+    if (!eat('?')) return test;
+    const yes = ternary();
+    need(':');
+    const no = ternary();
+    return () => test() ? yes() : no();
+  };
+  const binary = level => {
+    if (level === BINARY_OPS.length) return unary();
+    let left = binary(level + 1);
+    for (let op; (op = tokens[at]?.op) && Object.hasOwn(BINARY_OPS[level], op);) {
+      at++;
+      left = BINARY_OPS[level][op](left, binary(level + 1));
+    }
+    return left;
+  };
+  const unary = () => {
+    if (eat('-')) { const a = unary(); return () => -a(); }
+    if (eat('!')) { const a = unary(); return () => !a(); }
+    return primary();
+  };
+  const primary = () => {
+    if (eat('(')) { const inner = ternary(); need(')'); return inner; }
+    const token = tokens[at++];
+    if (token && 'value' in token) return () => token.value;
+    if (!token?.name) throw new Error('unexpected ' + (token ? `"${token.op}"` : 'end'));
+    const name = token.name;
+    if (eat('(')) return call(name);
+    if (name === 'true' || name === 'false') return () => name === 'true';
+    return () => {
+      if (!env.vars.has(name)) throw new Error(`unknown name "${name}"`);
+      return env.vars.get(name);
+    };
+  };
+  const call = name => {
+    const args = [];
+    if (!eat(')')) {
+      do args.push(ternary()); while (eat(','));
+      need(')');
+    }
+    const values = () => args.map(a => a());
+    if (name === 'cs' && args.length >= 1 && args.length <= 2) return () => { const [key, fallback] = values(); return readCs(env, String(key), fallback); };
+    if (name === 'tbl' && args.length >= 2) return () => { const [table, ...rest] = values(); return readTable(env, String(table), rest); };
+    const fn = ownValue(EXPR_FUNCTIONS, name);
+    if (!fn || args.length < fn[0] || args.length > fn[1]) throw new Error(`bad call to "${name}"`);
+    return () => fn[2](...values().map(Number));
+  };
+  const root = ternary();
+  if (at < tokens.length) throw new Error('unexpected text after the expression');
+  return runEnv => { env = runEnv; return root(); };
+}
+
+const asList = value => Array.isArray(value) ? value.filter(x => x && typeof x === 'object') : [];
+const iconName = (name, fallback) => /^[\w-]+$/.test(name) ? name : fallback;
+function sectionColor(color, i) {
+  const value = configText(color);
+  const valid = /^--[\w-]+$/.test(value) ? CSS.supports('color', css(value)) : CSS.supports('color', value);
+  return cssColor(valid ? value : GROUP_PALETTE[i % GROUP_PALETTE.length]);
+}
+
+function formatValue(value, format) {
+  if (format === 'bool') return value && value !== 'false' ? 'Evet' : 'Hayır';
+  if (typeof value === 'boolean') return value ? 'Evet' : 'Hayır';
+  if (typeof value === 'string') return value;
+  if (!Number.isFinite(value)) return '—';
+  if (format === 'percent') return Math.round(value * 100) + '%';
+  if (format === 'fixed2') return value.toFixed(2);
+  if (format === 'fixed1') return value.toFixed(1);
+  if (format === 'int') return String(Math.round(value));
+  if (format === 'sec') return value.toFixed(2) + ' s';
+  return String(Math.round(value * 1000) / 1000);
+}
+
+function normalizeControl(raw) {
+  const c = { ...raw, label: configText(raw.label) || raw.id };
+  if (c.type === 'slider') {
+    c.min = Number.isFinite(c.min) ? c.min : 0;
+    c.max = Number.isFinite(c.max) && c.max > c.min ? c.max : c.min + 1;
+    c.step = c.step > 0 ? c.step : (c.max - c.min) / 100;
+  } else if (c.type === 'select') {
+    c.options = (Array.isArray(c.options) ? c.options : []).map(o => o && typeof o === 'object' ? o : { value: o, label: String(o) });
+  }
+  c.initial = controlValue(c, c.default);
+  return c;
+}
+
+// Any configured value (default or preset) turned into one the control can hold.
+function controlValue(c, value) {
+  if (c.type === 'toggle') return !!value;
+  if (c.type === 'select') return c.options.some(o => o.value === value) ? value : c.options[0]?.value ?? '';
+  return Number.isFinite(value) ? Math.min(c.max, Math.max(c.min, value)) : c.min;
+}
+
+function readSections(list) {
+  const seen = new Set();
+  return asList(list).filter(s => configText(s.id) && !seen.has(s.id) && seen.add(s.id)).map(s => {
+    const errors = new Set();
+    const compile = (expr, where) => {
+      try {
+        const run = compileExpr(expr);
+        return env => { try { return run(env); } catch (err) { errors.add(`${where}: ${err.message}`); return 0; } };
+      } catch (err) {
+        errors.add(`${where}: ${err.message}`);
+        return () => 0;
+      }
+    };
+    const controls = asList(s.controls).filter(c => configText(c.id) && ['slider', 'toggle', 'select'].includes(c.type)).map(normalizeControl);
+    const compute = asList(s.compute).filter(c => configText(c.id)).map(c => ({ id: c.id, run: compile(c.expr, c.id) }));
+    const blocks = asList(s.blocks).map(b => ({ ...b,
+      items: asList(b.items).map((item, i) => ({ ...item, run: compile(item.value, item.label || item.id || `item ${i + 1}`) })),
+      series: asList(b.series).map((line, i) => ({ ...line, run: compile(line.value, line.label || `series ${i + 1}`) })),
+    }));
+    return { id: s.id, label: configText(s.label) || s.id, icon: iconName(s.icon, 'sliders'), intro: configText(s.intro),
+      presets: asList(s.presets), controls, compute, blocks, errors, values: new Map(controls.map(c => [c.id, c.initial])) };
+  });
+}
+
+// Runs the whole compute chain; `override` replaces one control, which is how curves sweep x.
+function evaluateSection(section, reads = null, override) {
+  const env = { vars: new Map(section.values), reads };
+  if (override) env.vars.set(...override);
+  for (const c of section.compute) env.vars.set(c.id, c.run(env));
+  return env;
+}
+
+function initSections(list) {
+  sections = readSections(list);
+  if (!sections.length) return;
+  const nav = mapButton.parentElement;
+  for (const s of sections) {
+    s.button = el('button', { type: 'button', class: 'tab', 'aria-pressed': 'false', onclick: () => openSection(s.id) },
+      el('i', { class: `ph-fill ph-${s.icon}` }), s.label);
+    nav.append(s.button);
+    new ResizeObserver(placeTabPill).observe(s.button);
+  }
+  // Back and forward move between sections and whatever was open before them.
+  window.addEventListener('popstate', async () => {
+    const raw = location.hash.slice(1);
+    restoringRoute = true;
+    let done;
+    try {
+      const id = new URLSearchParams(raw).get('section');
+      if (!sections.some(s => s.id === id)) {
+        setFlowView(false);
+        if (!raw) { clearSelection(); renderEmptyDetail(); }
+      }
+      done = restoreRoute(raw); // switches views before its first await
+      // Switching views above rewrote this entry's address; put back the one being restored.
+      history.replaceState(null, '', location.pathname + location.search + (raw ? '#' + raw : ''));
+    } finally { restoringRoute = false; }
+    await done;
+  });
+}
+
+const emptyDetail = document.getElementById('detail').firstElementChild.cloneNode(true);
+const renderEmptyDetail = () => document.getElementById('detail').replaceChildren(emptyDetail.cloneNode(true));
+
+function openSection(id, push = true) {
+  const section = sections.find(s => s.id === id);
+  if (!section || activeSection === section) return;
+  if (push) {
+    // The Flows tab does not always write its address; do it now so Back returns to the flow.
+    if (showingFlow && flowPath.length && !location.hash.startsWith('#flow=')) setRoute({ flow: flowPath.map(f => f.id).join('>') });
+    history.pushState(null, '', location.href);
+  }
+  const wasRestoring = restoringRoute;
+  restoringRoute = true; // the switch below must not add history of its own
+  setFlowView(false);
+  restoringRoute = wasRestoring;
+
+  const detail = document.getElementById('detail');
+  const aside = document.querySelector('aside');
+  const saved = { detailScroll: detail.scrollTop, listScroll: aside.scrollTop, nodes: document.createDocumentFragment() };
+  saved.nodes.append(...detail.childNodes);
+  activeSection = section;
+  section.saved = saved;
+  document.body.classList.add('showSection');
+  document.getElementById('sectionControls').hidden = false;
+  document.getElementById('sectionView').hidden = false;
+  mapButton.setAttribute('aria-pressed', 'false');
+  for (const s of sections) s.button.setAttribute('aria-pressed', String(s === section));
+  placeTabPill();
+  buildSection(section);
+  aside.scrollTop = detail.scrollTop = document.getElementById('sectionView').scrollTop = 0;
+  setRoute({ section: id });
+}
+
+function closeSection() {
+  const section = activeSection, saved = section.saved;
+  activeSection = null;
+  if (!restoringRoute) history.pushState(null, '', location.href);
+  for (const stop of section.cleanup) stop();
+  document.body.classList.remove('showSection');
+  for (const id of ['sectionControls', 'sectionView']) {
+    const node = document.getElementById(id);
+    node.hidden = true;
+    node.replaceChildren();
+  }
+  section.button.setAttribute('aria-pressed', 'false');
+  mapButton.setAttribute('aria-pressed', 'true');
+  const detail = document.getElementById('detail');
+  detail.replaceChildren(saved.nodes);
+  detail.scrollTop = saved.detailScroll;
+  document.querySelector('aside').scrollTop = saved.listScroll;
+  placeTabPill();
+  setRoute(selected ? { type: selected } : selectedEdge ? { edge: selectedEdge.id() } : {});
+}
+
+function buildSection(section) {
+  section.cleanup = [];
+  const syncs = [], blocks = [];
+  const update = () => {
+    const reads = new Map();
+    const env = evaluateSection(section, reads);
+    for (const sync of syncs) sync();
+    for (const block of blocks) block(env);
+    renderSectionSources(section, source, reads);
+    errorBox.hidden = !section.errors.size;
+    errorBox.replaceChildren(...[...section.errors].map(e => el('div', {}, e)));
+  };
+  const set = values => {
+    for (const c of section.controls) if (Object.hasOwn(values, c.id)) section.values.set(c.id, controlValue(c, values[c.id]));
+    update();
+  };
+
+  // Left panel: presets, then controls under their group headings.
+  const panel = [];
+  if (section.presets.length || section.controls.length) {
+    const presets = section.presets.map(p => {
+      const values = p.values ?? {};
+      const button = el('button', { type: 'button', class: 'mini', onclick: () => set(values) }, configText(p.label) || 'Senaryo');
+      const known = section.controls.filter(c => Object.hasOwn(values, c.id));
+      syncs.push(() => button.setAttribute('aria-pressed',
+        String(known.length > 0 && known.every(c => section.values.get(c.id) === controlValue(c, values[c.id])))));
+      return button;
+    });
+    panel.push(el('div', { class: 'presetBar' }, presets,
+      el('button', { type: 'button', class: 'mini', onclick: () => set(Object.fromEntries(section.controls.map(c => [c.id, c.initial]))) },
+        el('i', { class: 'ph-fill ph-arrow-counter-clockwise' }), 'Sıfırla')));
+  }
+  const groups = new Map();
+  for (const c of section.controls) {
+    const group = configText(c.group);
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group).push(c);
+  }
+  for (const [group, controls] of groups) {
+    if (group) panel.push(el('h2', {}, group));
+    panel.push(...controls.map(c => sectionControl(section, c, syncs, update)));
+  }
+  document.getElementById('sectionControls').replaceChildren(...panel);
+
+  const errorBox = el('div', { class: 'secError', role: 'alert', hidden: '' });
+  const cards = section.blocks.map(b => {
+    const make = { ranking: rankingBlock, curve: curveBlock, breakdown: breakdownBlock, callout: calloutBlock }[b.type];
+    if (!make) return null;
+    const card = el('section', { class: 'secCard' + (b.type === 'curve' ? ' wide' : '') },
+      el('h2', {}, b.title ?? ''), b.subtitle ? el('p', { class: 'secSub' }, b.subtitle) : null);
+    const refresh = make(section, b, card, set);
+    if (refresh) blocks.push(refresh);
+    return card;
+  });
+  document.getElementById('sectionView').replaceChildren(
+    el('h1', { class: 'secTitle' }, tile(section.icon, '--accent', 'lg'), section.label),
+    ...(section.intro ? [el('p', { class: 'secIntro' }, section.intro)] : []),
+    errorBox,
+    el('div', { class: 'secGrid' }, cards));
+
+  // One wrapper in the right panel, refilled in place, so it does not fade in again on every slider move.
+  const source = el('div');
+  document.getElementById('detail').replaceChildren(source);
+  update();
+}
+
+function sectionControl(section, c, syncs, update) {
+  const change = value => { section.values.set(c.id, value); update(); };
+  if (c.type === 'toggle') {
+    const input = el('input', { type: 'checkbox', class: 'sw', onchange: () => change(input.checked) });
+    syncs.push(() => { input.checked = section.values.get(c.id); });
+    return el('label', { class: 'ctl' }, el('span', { class: 'ctlHead' }, c.label, input));
+  }
+  if (c.type === 'select') {
+    const input = el('select', { onchange: () => change(c.options[input.selectedIndex].value) },
+      c.options.map(o => el('option', {}, String(o.label ?? o.value))));
+    syncs.push(() => { input.selectedIndex = c.options.findIndex(o => o.value === section.values.get(c.id)); });
+    return el('label', { class: 'ctl' }, c.label, input);
+  }
+  const out = el('output');
+  const input = el('input', { type: 'range', min: c.min, max: c.max, step: c.step, oninput: () => change(Number(input.value)) });
+  syncs.push(() => {
+    const value = section.values.get(c.id);
+    input.value = value;
+    out.textContent = formatValue(value, c.format);
+    input.setAttribute('aria-valuetext', out.textContent);
+    input.style.setProperty('--p', (value - c.min) / (c.max - c.min) * 100 + '%');
+  });
+  return el('label', { class: 'ctl' }, el('span', { class: 'ctlHead' }, c.label, out), input);
+}
+
+function rankingBlock(section, block, card) {
+  const list = el('div', { class: 'rankList' });
+  const rows = block.items.map((item, i) => {
+    const typeId = [item.typeId, item.linkType, block.linkType].find(id => byId.has(id));
+    const score = el('span', { class: 'rankScore' });
+    const badge = el('span', { class: 'rankBadge', hidden: '' }, el('i', { class: 'ph-fill ph-crown' }), el('span'));
+    const bar = el('span', { class: 'rankBar' });
+    const node = el(typeId ? 'button' : 'div',
+      { class: 'rankRow', style: `--c:${sectionColor(item.color, i)}`, ...(typeId ? { type: 'button', title: `Show ${byId.get(typeId).name} on the map`, onclick: () => select(typeId) } : {}) },
+      el('span', { class: 'rankTop' }, item.label ?? item.id ?? '', badge, score),
+      el('span', { class: 'rankTrack' }, bar),
+      item.note ? el('span', { class: 'rankNote' }, item.note) : null);
+    return { item, node, score, badge, bar, value: 0 };
+  });
+  card.append(list);
+  return env => {
+    for (const row of rows) {
+      const value = Number(row.item.run(env));
+      row.value = Number.isFinite(value) ? value : 0;
+      row.score.textContent = formatValue(value, row.item.format ?? block.format ?? 'fixed2');
+    }
+    const sorted = [...rows].sort((a, b) => b.value - a.value);
+    const scale = Math.max(1, ...rows.map(r => r.value));
+    sorted.forEach((row, i) => {
+      row.bar.style.width = Math.max(0, row.value / scale) * 100 + '%';
+      row.node.classList.toggle('win', i === 0);
+      row.badge.hidden = i !== 0;
+      if (i === 0) row.badge.lastChild.textContent = sorted.length > 1 ? '+' + (row.value - sorted[1].value).toFixed(2) : '';
+    });
+    if (sorted.every((row, i) => list.children[i] === row.node)) return;
+    const before = new Map(rows.filter(r => r.node.isConnected).map(r => [r, r.node.offsetTop]));
+    list.append(...sorted.map(r => r.node));
+    for (const [row, top] of before) if (top !== row.node.offsetTop)
+      animate(row.node, [{ translate: `0 ${top - row.node.offsetTop}px` }, { translate: '0 0' }], 250);
+  };
+}
+
+const svgEl = (tag, props = {}, text) => {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(props)) node.setAttribute(k, v);
+  if (text != null) node.textContent = text;
+  return node;
+};
+
+// A round step (1, 2 or 5 times a power of ten) giving about `count` grid lines.
+function niceStep(range, count) {
+  const raw = range / count, power = 10 ** Math.floor(Math.log10(raw));
+  return power * [1, 2, 5, 10].find(m => m * power >= raw);
+}
+
+function curveBlock(section, block, card, set) {
+  const control = section.controls.find(c => c.id === block.x);
+  const slider = control?.type === 'slider' ? control : null;
+  const minX = Number.isFinite(block.minX) ? block.minX : slider?.min ?? 0;
+  const maxX = Number.isFinite(block.maxX) && block.maxX > minX ? block.maxX : slider?.max > minX ? slider.max : minX + 1;
+  const steps = Math.min(400, Math.max(2, Math.round(block.steps) || 40));
+  const colors = block.series.map((s, i) => sectionColor(s.color, i));
+  const svg = svgEl('svg', { class: 'curveSvg' + (slider ? ' scrub' : ''), role: 'img', 'aria-label': block.title ?? 'Curve' });
+  const wrap = el('div', {}, svg);
+  card.append(el('div', { class: 'curveLegend' }, block.series.map((s, i) =>
+    el('span', { style: `--c:${colors[i]}` }, el('i'), s.label ?? ''))), wrap);
+  const L = 48, R = 14, T = 10, H = 260, B = 40;
+  let width = 600, lastEnv;
+
+  const draw = env => {
+    lastEnv = env;
+    width = Math.max(240, wrap.clientWidth || width);
+    svg.setAttribute('viewBox', `0 0 ${width} ${H}`);
+    const xs = Array.from({ length: steps + 1 }, (_, i) => minX + (maxX - minX) * i / steps);
+    const sweep = xs.map(x => evaluateSection(section, null, [block.x, x]));
+    const lines = block.series.map(s => sweep.map(e => Number(s.run(e))));
+    const now = Number(env.vars.get(block.x));
+    const current = block.series.map(s => Number(s.run(env)));
+    const all = [...lines.flat(), ...current].filter(Number.isFinite);
+    let low = all.reduce((a, b) => Math.min(a, b), 0), high = all.reduce((a, b) => Math.max(a, b), 0);
+    if (high === low) high = low + 1;
+    const step = niceStep(high - low, 4);
+    low = Math.floor(low / step) * step;
+    high = Math.ceil(high / step - 1e-9) * step;
+    const px = x => L + (x - minX) / (maxX - minX) * (width - L - R);
+    const py = y => T + (high - y) / (high - low) * (H - T - B);
+
+    const nodes = [];
+    for (let i = 0; i <= Math.round((high - low) / step); i++) {
+      const y = low + i * step;
+      nodes.push(svgEl('line', { class: 'gridLine', x1: L, x2: width - R, y1: py(y), y2: py(y) }),
+        svgEl('text', { x: L - 6, y: py(y) + 4, 'text-anchor': 'end' }, formatValue(Number(y.toPrecision(12)), block.yFormat)));
+    }
+    for (let i = 0; i <= 4; i++) {
+      const x = minX + (maxX - minX) * i / 4;
+      nodes.push(svgEl('line', { class: 'gridLine', x1: px(x), x2: px(x), y1: T, y2: H - B }),
+        svgEl('text', { x: px(x), y: H - B + 16, 'text-anchor': i === 0 ? 'start' : i === 4 ? 'end' : 'middle' }, formatValue(x, slider?.format)));
+    }
+    if (block.xLabel) nodes.push(svgEl('text', { x: (L + width - R) / 2, y: H - 6, 'text-anchor': 'middle' }, block.xLabel));
+    if (block.yLabel) nodes.push(svgEl('text', { x: 12, y: (T + H - B) / 2, 'text-anchor': 'middle', transform: `rotate(-90 12 ${(T + H - B) / 2})` }, block.yLabel));
+    lines.forEach((ys, i) => {
+      let d = '', pen = 'M';
+      ys.forEach((y, j) => {
+        if (!Number.isFinite(y)) { pen = 'M'; return; }
+        d += `${pen}${px(xs[j]).toFixed(1)} ${py(y).toFixed(1)}`;
+        pen = 'L';
+      });
+      nodes.push(svgEl('path', { class: 'series', d, style: `stroke:${colors[i]}` }));
+    });
+    if (now >= minX && now <= maxX) {
+      nodes.push(svgEl('line', { class: 'cursorLine', x1: px(now), x2: px(now), y1: T, y2: H - B }));
+      current.forEach((y, i) => {
+        if (!Number.isFinite(y)) return;
+        const dot = svgEl('circle', { class: 'dot', cx: px(now), cy: py(y), r: 5, style: `fill:${colors[i]};filter:drop-shadow(0 0 6px ${colors[i]})` });
+        dot.append(svgEl('title', {}, `${block.series[i].label ?? ''}: ${formatValue(y, 'fixed2')}`));
+        nodes.push(dot);
+      });
+    }
+    svg.replaceChildren(...nodes);
+  };
+
+  // Drag across the chart to move x. The svg itself stays in place, so it keeps the pointer while redrawing.
+  if (slider) {
+    const scrub = e => {
+      const box = svg.getBoundingClientRect();
+      const ratio = ((e.clientX - box.left) * width / box.width - L) / (width - L - R);
+      const x = minX + Math.min(1, Math.max(0, ratio)) * (maxX - minX);
+      const snapped = slider.min + Math.round((x - slider.min) / slider.step) * slider.step;
+      set({ [slider.id]: Number(snapped.toFixed(10)) });
+    };
+    svg.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      svg.setPointerCapture(e.pointerId);
+      scrub(e);
+    });
+    svg.addEventListener('pointermove', e => { if (svg.hasPointerCapture(e.pointerId)) scrub(e); });
+  }
+  const watch = new ResizeObserver(() => {
+    if (lastEnv && wrap.clientWidth && Math.max(240, wrap.clientWidth) !== width) draw(lastEnv);
+  });
+  watch.observe(wrap);
+  section.cleanup.push(() => watch.disconnect());
+  return draw;
+}
+
+function breakdownBlock(section, block, card) {
+  const cells = block.items.map(item => {
+    const value = el('b');
+    const source = configText(item.source);
+    return { item, value, node: el('div', { class: 'kpi', ...(source ? { title: 'C#: ' + source } : {}) },
+      el('small', {}, item.label ?? ''), value,
+      source ? el('small', {}, el('span', { class: 'csTag' }, 'C#'), source) : null) };
+  });
+  card.append(el('div', { class: 'kpis' }, cells.map(c => c.node)));
+  return env => { for (const c of cells) c.value.textContent = formatValue(c.item.run(env), c.item.format); };
+}
+
+function calloutBlock(section, block, card) {
+  card.append(el('p', { class: 'summary' }, block.text ?? ''), el('div', { class: 'chips' }, asList(block.links).map(link =>
+    byId.has(link.typeId) ? typeChip(link.typeId, link.label)
+      : el('span', { class: 'badge plain', title: 'Not found on the map' }, link.label ?? link.typeId ?? ''))));
+}
+
+// Right panel: the C# values this section reads right now.
+function renderSectionSources(section, box, reads) {
+  const entries = new Map(); // table or scalar name → rows
+  const add = (name, row) => entries.set(name, [...(entries.get(name) ?? []), row]);
+  for (const r of reads.values()) add(r.name, r);
+  // A `source` named by a breakdown card is listed even when no expression reads it.
+  for (const block of section.blocks) for (const item of block.items) {
+    const name = configText(item.source);
+    if (!name || entries.has(name)) continue;
+    const scalar = ownValue(data.values?.scalars, name);
+    if (scalar !== undefined) add(name, { name, value: scalar });
+    else for (const [hit, value] of Object.entries(ownValue(data.values?.tables, name) ?? {})) add(name, { name, key: hit, hit, value });
+  }
+  box.replaceChildren(
+    el('div', { class: 'groupHead' }, tile('code', '#3cc4ff'), 'C# kaynak değerleri'),
+    el('p', { class: 'summary' }, entries.size ? 'Bu sekmenin şu an koddan okuduğu değerler.' : 'Bu sekme C# kodundan değer okumuyor.'),
+    ...[...entries].sort(([a], [b]) => a.localeCompare(b)).map(([name, rows]) => {
+      const owner = data.types.find(t => t.name === name.split('.')[0]);
+      return el('div', { class: 'member' },
+        el('code', {}, name), owner ? el('div', { class: 'chips' }, typeChip(owner.id)) : null,
+        rows.map(r => el('div', { class: 'issueRow' },
+          r.key === undefined ? null : el('span', {}, r.hit !== undefined && r.hit !== r.key ? `${r.key} → ${r.hit}` : r.key),
+          el('b', { style: 'margin-left:auto;color:#fff' }, formatValue(r.value)),
+          r.missing ? el('span', { class: 'flag', title: 'Not found in codemap.json; the fallback from config.json is used' }, 'yedek') : null)));
+    }));
+}
+
 // ---------- Prompt builder: feedback on flows, gathered into one prompt to paste into a chat ----------
 const cap = s => s[0].toUpperCase() + s.slice(1);
 // Kind → its topics; each topic is [menu text, sentence for the prompt given the target's description].
@@ -2213,7 +2820,7 @@ new MutationObserver(records => {
 }).observe(document.getElementById('detail'), { childList: true });
 
 // Scroll fade on the side panels, kept current as their content or size changes.
-for (const panel of [document.querySelector('aside'), document.getElementById('detail')]) {
+for (const panel of [document.querySelector('aside'), document.getElementById('detail'), document.getElementById('sectionView')]) {
   const update = () => {
     panel.classList.toggle('fadeTop', panel.scrollTop > 1);
     panel.classList.toggle('fadeBottom', panel.scrollHeight - panel.clientHeight - panel.scrollTop > 1);
