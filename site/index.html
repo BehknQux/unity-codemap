@@ -482,12 +482,13 @@ let sections = [], activeSection = null, restoringRoute = false;
 // Every branch has its own map; branches.json lists them. ?branch= picks one, main by default.
 const BRANCH = new URLSearchParams(location.search).get('branch') || 'main';
 const getJson = url => fetch(url, { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error(url + ' ' + r.status); return r.json(); });
-const configReady = getJson('config.json').catch(() => ({}));
+let configReady = getJson('config.json').catch(() => ({}));
 getJson('branches.json').catch(() => [])
   .then(branches => {
     const entry = branches.find(b => b.name === BRANCH);
     if (branches.length) buildBranchPicker(branches, entry ? BRANCH : null);
     if (!entry && BRANCH !== 'main') throw new Error(`No code map for branch "${BRANCH}"`);
+    if (entry?.config) configReady = getJson(entry.config).catch(() => configReady);
     return getJson(entry ? entry.file : 'codemap.json');
   })
   .then(init)

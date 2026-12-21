@@ -77,7 +77,13 @@ runs:
             CHANGE_MSG="$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s "$change")" \
             CHANGE_DATE="$(git -C "$GITHUB_WORKSPACE" log -1 --format=%cI "$change")" \
             dotnet "$WORK/bin/CodeMap.dll" "$SOURCE" "$SITE/$file" "$WORK/prev/$SOURCE")
-          printf '%s{"name":"%s","file":"%s"}\n' "$sep" "$name" "$file" >> "$SITE/branches.json"
+          cfg_field=''
+          if git cat-file -e "$ref:$CONFIG" 2>/dev/null; then
+            cfg_file="branches/${name//\//--}.config.json"
+            git show "$ref:$CONFIG" > "$SITE/$cfg_file"
+            cfg_field=",\"config\":\"$cfg_file\""
+          fi
+          printf '%s{"name":"%s","file":"%s"%s}\n' "$sep" "$name" "$file" "$cfg_field" >> "$SITE/branches.json"
           [ -z "$sep" ] && cp "$SITE/$file" "$SITE/codemap.json"
           sep=','
         done
