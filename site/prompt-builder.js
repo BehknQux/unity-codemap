@@ -49,7 +49,9 @@
   color: var(--muted, #bbb); background: rgba(255,255,255,.06); border: 1px solid var(--line, rgba(255,255,255,.2)); text-transform: none; letter-spacing: 0; }
 .pb-trigger:hover, .pb-trigger[aria-expanded="true"] { color: var(--text, #fff); border-color: var(--accent, #ff4fa3); }
 .pb-trigger.pb-has::after { content: attr(data-count); margin-left: 5px; color: var(--accent, #ff4fa3); font-weight: 700; }
-.pb-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: min(300px, 80vw); padding: 10px 12px; text-align: left;
+.pb-trigger.pb-compact { padding: 2px 6px; min-width: 20px; font-size: 12px; font-weight: 700; border-radius: 10px; opacity: .7; flex: none; }
+.pb-trigger.pb-compact:hover, .pb-trigger.pb-compact[aria-expanded="true"], .pb-trigger.pb-compact.pb-has { opacity: 1; }
+.pb-pop { position: fixed; left: 0; top: 0; z-index: 1000; width: min(300px, 80vw); padding: 10px 12px; text-align: left;
   background: #2b0a3d; color: var(--text, #fff); border: 1px solid var(--accent, #ff4fa3); border-radius: 8px; box-shadow: 0 8px 28px rgba(0,0,0,.55);
   font-size: 13px; font-weight: 400; text-transform: none; letter-spacing: 0; animation: pbPop .16s ease-out; }
 .pb-pop[hidden] { display: none; }
@@ -245,11 +247,15 @@
 
     // A small "+ Not" button with a popover form; `target` may be an object or a function giving a fresh one on every open
     // (so `meta` can describe the values on screen at that moment).
-    function createTriggerButton(target, buttonLabel = '+ Not') {
+    // `opts` is the button text or { compact, label }; compact gives a small "+" button for dense places.
+    function createTriggerButton(target, opts = {}) {
+      const o = typeof opts === 'string' ? { label: opts } : opts ?? {};
+      const compact = !!o.compact;
+      const buttonLabel = o.label ?? (compact ? '+' : '+ Not');
       const count = h('span', { hidden: '' });
-      const button = h('button', { type: 'button', class: 'pb-trigger', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', title: 'Bu bileşen hakkında prompt notu ekle' }, buttonLabel);
+      const button = h('button', { type: 'button', class: 'pb-trigger' + (compact ? ' pb-compact' : ''), 'aria-haspopup': 'dialog', 'aria-expanded': 'false', title: 'Bu bileşen hakkında prompt notu ekle' }, buttonLabel);
       const wrap = h('span', { class: 'pb-wrap' }, button);
-      let pop = null, seen = false;
+      let pop = null, seen = false, sizeWatch = null;
       const current = () => ({ scope: 'section', ...(typeof target === 'function' ? target() : target) });
       const mine = () => { const t = current(); return all().filter(i => i.target?.scope === t.scope && i.target?.label === t.label && i.target?.where === t.where).length; };
       const refresh = () => {
@@ -262,12 +268,28 @@
       refreshers.add(refresh);
       const close = () => {
         if (!pop) return;
+        sizeWatch?.disconnect(); sizeWatch = null;
         pop.remove(); pop = null;
         button.setAttribute('aria-expanded', 'false');
         document.removeEventListener('pointerdown', outside, true);
         document.removeEventListener('keydown', onKey, true);
+        window.removeEventListener('resize', place);
+        document.removeEventListener('scroll', place, true);
       };
-      const outside = e => { if (!wrap.contains(e.target)) close(); };
+      // The popover is fixed to the viewport (so scrolling side panels never clip it) and clamped inside it.
+      const place = () => {
+        if (!pop) return;
+        if (!wrap.isConnected) { close(); return; } // its card was rebuilt
+        const b = button.getBoundingClientRect(), m = 8;
+        const w = pop.offsetWidth, ph = pop.offsetHeight;
+        let left = b.left + b.width / 2 < innerWidth / 2 ? b.left : b.right - w; // left half of the screen opens rightwards
+        left = Math.max(m, Math.min(left, innerWidth - w - m));
+        let top = b.bottom + 6;
+        if (top + ph > innerHeight - m) top = b.top - ph - 6;
+        top = Math.max(m, Math.min(top, innerHeight - ph - m));
+        pop.style.left = left + 'px'; pop.style.top = top + 'px';
+      };
+      const outside = e => { if (!wrap.contains(e.target) && !pop?.contains(e.target)) close(); };
       const onKey = e => { if (e.key === 'Escape') { close(); button.focus(); } };
       const open = () => {
         const t = current();
@@ -276,7 +298,11 @@
           h('div', { class: 'pb-about' }, 'Hakkında: ', h('strong', {}, t.label ?? ''), t.meta ? h('span', { class: 'pb-meta' }, t.meta) : null),
           f.kind, f.topic, f.custom, f.text, f.error, h('div', { class: 'pb-actions' }, f.add,
             h('button', { type: 'button', onclick: close }, 'Kapat')));
-        wrap.append(pop);
+        document.body.append(pop);
+        place();
+        if (typeof ResizeObserver !== 'undefined') { sizeWatch = new ResizeObserver(place); sizeWatch.observe(pop); }
+        window.addEventListener('resize', place);
+        document.addEventListener('scroll', place, true);
         button.setAttribute('aria-expanded', 'true');
         document.addEventListener('pointerdown', outside, true);
         document.addEventListener('keydown', onKey, true);

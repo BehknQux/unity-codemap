@@ -302,7 +302,19 @@ input.ctl-num { margin-left: auto; width: 76px; font: 700 15px var(--cond); font
 .rankList { display: flex; flex-direction: column; gap: 6px; }
 .rankRow { display: block; width: 100%; text-align: left; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255, 255, 255, .04);
   font: 15px/1.4 Barlow, system-ui, sans-serif; text-transform: none; letter-spacing: 0; color: var(--text); }
-button.rankRow:hover { background: rgba(255, 255, 255, .12); color: var(--text); border-color: var(--c); }
+button.rankRow:hover, .rankRow[role=button]:hover { background: rgba(255, 255, 255, .12); color: var(--text); border-color: var(--c); }
+.rankRow[role=button] { cursor: pointer; box-sizing: border-box; }
+.rankRow[role=button]:focus-visible { outline: 2px solid var(--c); outline-offset: 2px; }
+.rankTop .pb-wrap { margin-left: 0; }
+.rankTop .rankScore { margin-left: auto; }
+.bdHead { display: flex; align-items: flex-start; gap: 6px; }
+.bdHead small { flex: 1; min-width: 0; }
+.ctl-group > summary .pb-wrap { margin-left: 6px; }
+.ctlHead .pb-wrap + input.sw { margin-left: 8px; }
+.detailTitle { display: flex; align-items: flex-start; gap: 8px; }
+.detailTitle h3 { flex: 1; min-width: 0; }
+.member > .pb-wrap { float: right; margin: 0 0 4px 8px; }
+.inspectBar { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
 .rankRow.win { border-color: var(--c); box-shadow: 0 0 14px color-mix(in srgb, var(--c) 45%, transparent); }
 .rankTop { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .rankScore { margin-left: auto; font: 700 18px var(--cond); font-variant-numeric: tabular-nums; }
@@ -930,7 +942,27 @@ function unfocus() {
 }
 
 // Class name pill in its folder colour, the same colour as its box on the map.
-function typeChip(id, text, onclick = () => select(id)) {
+// Inside a custom section a class opens in the right panel instead of jumping to the map, so the section stays open.
+function inspectInSidePanel(typeId) {
+  const t = byId.get(typeId);
+  if (!t) return;
+  renderDetail(t);
+  if (!activeSection) return;
+  document.getElementById('detail').prepend(el('div', { class: 'inspectBar' },
+    el('button', { type: 'button', class: 'mini', onclick: () => showSectionSources() }, '← Kaynaklara dön'),
+    el('button', { type: 'button', class: 'mini', onclick: () => select(typeId) }, 'Haritada göster')));
+}
+
+// Right panel of an open section: the C# source values again (after inspecting a class).
+function showSectionSources(section = activeSection) {
+  if (!section?.sourceBox) return;
+  const box = document.getElementById('detail');
+  box.replaceChildren(section.sourceBox);
+  renderSectionSources(section, section.sourceBox, section.sourceReads ?? new Map());
+  box.scrollTop = 0;
+}
+
+function typeChip(id, text, onclick = () => activeSection ? inspectInSidePanel(id) : select(id)) {
   const t = byId.get(id);
   const color = t ? groupOf(t.group).color : '--muted';
   return el('button', { class: 'chip', type: 'button', style: `--c:${cssColor(color)}`, onclick }, text || (t ? t.name : id));
@@ -1020,7 +1052,9 @@ function renderDetail(t) {
 
   box.replaceChildren(...[
     el('div', { class: 'groupHead' }, tile(g.icon, g.color), g.label),
-    el('h3', {}, t.name),
+    el('div', { class: 'detailTitle' }, el('h3', {}, t.name),
+      promptBuilder.createTriggerButton(() => ({ scope: 'section', kind: 'general', label: t.name, sectionTitle: activeSection?.label,
+        where: `${t.file}:${t.line}`, meta: `${t.kind}${t.summary ? '; ' + t.summary : ''}` }))),
     el('div', {}, badges),
     t.summary ? el('p', { class: 'summary' }, t.summary) : el('p', { class: 'summary nosummary' }, 'No description for this type.'),
     el('div', { class: 'rel' }, 'File: ', sourceLink(t, t.line)),
@@ -1054,6 +1088,8 @@ function renderMember(t, m) {
   };
 
   return el('div', { class: 'member' },
+    promptBuilder.createTriggerButton(() => ({ scope: 'section', kind: 'general', label: `${t.name}.${m.name}`, sectionTitle: activeSection?.label,
+      where: `${t.file}:${m.line ?? t.line}`, meta: m.signature }), { compact: true }),
     el('code', {}, m.signature), ' ', ...tags,
     m.summary ? el('p', { class: 'summary' }, m.summary) : el('p', { class: 'summary nosummary' }, 'No description'),
     calls.length ? el('div', { class: 'rel' }, 'References in other types', el('div', { class: 'chips' }, calls.map(refChip))) : null,
@@ -2410,6 +2446,7 @@ function buildSection(section) {
   const update = () => {
     const reads = new Map();
     const env = evaluateSection(section, reads);
+    section.sourceBox = source; section.sourceReads = reads;
     for (const sync of syncs) sync();
     for (const block of blocks) block(env);
     renderSectionSources(section, source, reads);
@@ -2453,7 +2490,10 @@ function buildSection(section) {
     const rows = group.controls.map(c => sectionControl(section, c, syncs, update));
     if (!group.label) panel.push(...rows);
     else panel.push(el('details', { class: 'ctl-group', ...(group.collapsed ? {} : { open: '' }) },
-      el('summary', {}, group.label, el('small', {}, String(rows.length))), ...rows));
+      el('summary', {}, group.label, el('small', {}, String(rows.length)),
+        promptBuilder.createTriggerButton(() => ({ scope: 'section', kind: 'general', label: `Grup: ${group.label}`, sectionTitle: section.label,
+          where: `section "${section.id}", control group "${group.label}"`,
+          meta: 'values: ' + group.controls.map(c => controlText(section, c)).join(', ') }), { compact: true })), ...rows));
   }
   document.getElementById('sectionControls').replaceChildren(...panel);
 
@@ -2482,11 +2522,28 @@ function buildSection(section) {
 
 // What a prompt note about a block carries: the block, the values on screen right now and the formulas it shows.
 const BLOCK_KIND = { ranking: 'logic', curve: 'viz', breakdown: 'formula', callout: 'general' };
+function controlText(section, c) {
+  const v = section.values.get(c.id);
+  return `${c.label}=${c.type === 'toggle' ? (v ? 'on' : 'off') : c.type === 'select' ? String(c.options.find(o => o.value === v)?.label ?? v) : formatValue(v, c.format)}`;
+}
+
+// Plain text of a formula (the colour tokens `{{Label|#hex}}` keep only their label).
+const plainFormula = item => configText(item.formula).replace(/\{\{([^|{}]+)\|[^{}]+\}\}/g, '$1');
+const termsText = (item, env) => (item.terms ?? []).map(t => {
+  const v = env ? Number(t.run(env)) : NaN;
+  return `${t.label ?? ''}${Number.isFinite(v) ? '=' + formatValue(v, t.format ?? 'fixed2') : ''}`;
+}).join(', ');
+
+// A prompt note about one row/item of a block (ranking row or breakdown cell); `state` gives the live part of the text.
+function itemTarget(section, block, item, state) {
+  const formula = plainFormula(item);
+  return { scope: 'section', kind: item.terms?.length || formula ? 'formula' : BLOCK_KIND[block.type], label: item.label ?? item.id ?? '',
+    sectionTitle: section.label, where: `section "${section.id}", ${block.type} block "${block.title ?? ''}", item "${item.id ?? item.label ?? ''}"`,
+    meta: [state.value, state.status, state.terms ? 'terms: ' + state.terms : '', formula ? 'formula: ' + formula : ''].filter(Boolean).join('; ') };
+}
+
 function blockTarget(section, block) {
-  const values = section.controls.map(c => {
-    const v = section.values.get(c.id);
-    return `${c.label}=${c.type === 'toggle' ? (v ? 'on' : 'off') : c.type === 'select' ? String(c.options.find(o => o.value === v)?.label ?? v) : formatValue(v, c.format)}`;
-  });
+  const values = section.controls.map(c => controlText(section, c));
   const formulas = block.items.map(i => i.formula ? `${i.label ?? i.id ?? ''}: ${i.formula}` : null).filter(Boolean);
   const view = block.type === 'curve' ? `x=${block.xSel ?? block.x}` : '';
   return { scope: 'section', kind: BLOCK_KIND[block.type], label: block.title || block.type, sectionTitle: section.label,
@@ -2558,18 +2615,22 @@ function termsView(item) {
 function sectionControl(section, c, syncs, update) {
   const change = value => { section.values.set(c.id, value); update(); };
   const color = validColor(c.color);
+  const note = () => promptBuilder.createTriggerButton(() => ({ scope: 'section', kind: 'formula', label: c.label, sectionTitle: section.label,
+    where: `section "${section.id}", control "${c.id}"`,
+    meta: [controlText(section, c), c.type === 'slider' ? `range ${formatValue(c.min, c.format)}..${formatValue(c.max, c.format)}` : '',
+      c.group ? `group: ${configText(c.group)}` : ''].filter(Boolean).join('; ') }), { compact: true });
   const head = (...kids) => el('span', { class: 'ctlHead' }, color ? el('i', { class: 'ctl-dot', style: `background:${color}` }) : null, c.label, ...kids);
   const tint = node => { if (color) { node.style.setProperty('--ctl-color', color); node.style.accentColor = color; } return node; };
   if (c.type === 'toggle') {
     const input = el('input', { type: 'checkbox', class: 'sw', onchange: () => change(input.checked) });
     syncs.push(() => { input.checked = section.values.get(c.id); });
-    return el('label', { class: 'ctl' }, head(tint(input)));
+    return el('label', { class: 'ctl' }, head(note(), tint(input)));
   }
   if (c.type === 'select') {
     const input = el('select', { onchange: () => change(c.options[input.selectedIndex].value) },
       c.options.map(o => el('option', {}, String(o.label ?? o.value))));
     syncs.push(() => { input.selectedIndex = c.options.findIndex(o => o.value === section.values.get(c.id)); });
-    return el('label', { class: 'ctl' }, color ? head() : c.label, tint(input));
+    return el('label', { class: 'ctl' }, head(note()), tint(input));
   }
   // Percent controls hold 0..1 but are typed as 0..100.
   const pct = c.format === 'percent';
@@ -2592,7 +2653,7 @@ function sectionControl(section, c, syncs, update) {
     input.setAttribute('aria-valuetext', formatValue(value, c.format));
     input.style.setProperty('--p', (value - c.min) / (c.max - c.min) * 100 + '%');
   });
-  return el('label', { class: 'ctl' }, head(num, unit), tint(input));
+  return el('label', { class: 'ctl' }, head(num, unit, note()), tint(input));
 }
 
 function rankingBlock(section, block, card) {
@@ -2603,8 +2664,12 @@ function rankingBlock(section, block, card) {
     const badge = el('span', { class: 'rankBadge', hidden: '' }, el('i', { class: 'ph-fill ph-crown' }), el('span'));
     const bar = el('span', { class: 'rankBar' });
     const termsUi = termsView(item);
-    const node = el(typeId ? 'button' : 'div',
-      { class: 'rankRow', style: `--c:${sectionColor(item.color, i)}`, ...(typeId ? { type: 'button', title: `Show ${byId.get(typeId).name} on the map`, onclick: () => select(typeId) } : {}) },
+    // A div (not a button) because it holds a <details> and a note button; clicks on those must not open the class.
+    const open = typeId ? () => inspectInSidePanel(typeId) : null;
+    const node = el('div',
+      { class: 'rankRow', style: `--c:${sectionColor(item.color, i)}`, ...(typeId ? { role: 'button', tabindex: '0', title: `Show ${byId.get(typeId).name} in the side panel`,
+        onclick: e => { if (!e.target.closest('details, summary, button, .pb-wrap, a')) open(); },
+        onkeydown: e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); open(); } } } : {}) },
       el('span', { class: 'rankTop' }, item.label ?? item.id ?? '', badge, score),
       el('span', { class: 'rankTrack' }, bar),
       item.note ? el('span', { class: 'rankNote' }, item.note) : null,
@@ -2615,7 +2680,12 @@ function rankingBlock(section, block, card) {
     const noCond = el('span', { class: 'rankNoCond', hidden: '' }, 'Koşul yok');
     node.firstChild.insertBefore(noCond, score);
     if (tagChip) node.firstChild.insertBefore(tagChip, noCond);
-    return { item, node, score, badge, bar, tag, noCond, termsUi, value: 0, on: true };
+    const row = { item, node, score, badge, bar, tag, noCond, termsUi, value: 0, on: true };
+    node.firstChild.append(promptBuilder.createTriggerButton(() => itemTarget(section, block, item, {
+      value: `score=${score.textContent}`,
+      status: (row.on ? 'aktif' : 'elendi (koşul yok)') + (row.active ? '; aktif öncelik' : '') + (tag ? `; tag=${tag}` : ''),
+      terms: termsText(item, lastEnv) }), { compact: true }));
+    return row;
   });
   const hasTags = !!block.activeTagRun;
   let onlyActive = false, lastEnv = null;
@@ -2790,17 +2860,20 @@ function curveBlock(section, block, card, set) {
 }
 
 function breakdownBlock(section, block, card) {
+  let lastEnv = null;
   const cells = block.items.map(item => {
     const value = el('b');
     const source = configText(item.source);
     const termsUi = termsView(item);
-    return { item, value, termsUi, node: el('div', { class: 'kpi', ...(source ? { title: 'C#: ' + source } : {}) },
-      el('small', {}, item.label ?? ''), value,
+    const trigger = promptBuilder.createTriggerButton(() => itemTarget(section, block, item, {
+      value: `value=${value.textContent}`, terms: termsText(item, lastEnv) }), { compact: true });
+    return { item, value, termsUi, node: el('div', { class: 'kpi bdRow', ...(source ? { title: 'C#: ' + source } : {}) },
+      el('div', { class: 'bdHead' }, el('small', {}, item.label ?? ''), trigger), value,
       source ? el('small', {}, el('span', { class: 'csTag' }, 'C#'), source) : null,
       termsUi?.node, formulaDetails(item)) };
   });
   card.append(el('div', { class: 'kpis' }, cells.map(c => c.node)));
-  return env => { for (const c of cells) { c.value.textContent = formatValue(c.item.run(env), c.item.format); c.termsUi?.update(env); } };
+  return env => { lastEnv = env; for (const c of cells) { c.value.textContent = formatValue(c.item.run(env), c.item.format); c.termsUi?.update(env); } };
 }
 
 function calloutBlock(section, block, card) {
