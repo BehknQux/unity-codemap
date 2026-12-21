@@ -254,6 +254,28 @@ button.hold:hover { border-color: var(--accent); }
 .secCard { min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px 16px; }
 .secCard.wide { grid-column: 1 / -1; }
 .secCard h2 { margin-top: 0; }
+.secHead { display: flex; align-items: flex-start; gap: 8px; }
+.secHead h2 { flex: 1; min-width: 0; }
+.ctl-group { margin-top: 10px; }
+.ctl-group > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; font: 700 15px var(--cond); text-transform: uppercase;
+  letter-spacing: .08em; color: #fff; padding-bottom: 5px; border-bottom: 1px solid var(--line); }
+.ctl-group > summary::-webkit-details-marker { display: none; }
+.ctl-group > summary::before { content: '▸'; font-size: 12px; transition: rotate .15s; }
+.ctl-group[open] > summary::before { rotate: 90deg; }
+.ctl-group > summary small { margin-left: auto; color: var(--muted); font: 400 12px var(--cond); letter-spacing: 0; text-transform: none; }
+input.ctl-num { margin-left: auto; width: 76px; font: 700 15px var(--cond); font-variant-numeric: tabular-nums; color: var(--accent); text-align: right;
+  background: rgba(0, 0, 0, .25); border: 1px solid rgba(255, 255, 255, .28); border-radius: 4px; padding: 2px 6px; }
+.ctlUnit { color: var(--muted); font: 600 13px var(--cond); }
+.formula-line { display: block; margin-top: 3px; font: 12px ui-monospace, "Cascadia Code", Consolas, monospace; color: var(--muted); overflow-wrap: anywhere; }
+.rankRow[hidden] { display: none; }
+.rankRow.disabled { opacity: .45; filter: grayscale(.6); }
+.rankRow.dim { opacity: .6; }
+.rankRow.tagged { border-left: 3px solid var(--c); }
+.rankTag { padding: 0 5px; border-radius: 3px; background: rgba(255, 255, 255, .12); font: 600 11px var(--cond); letter-spacing: .04em; text-transform: none; }
+.rankNoCond { padding: 0 5px; border-radius: 3px; background: rgba(255, 255, 255, .1); color: var(--muted); font: 600 11px var(--cond); }
+.secTools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; }
+.secTools button[aria-pressed="true"], .secTools .pill[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--ink); }
+.secTools .toolLabel { font-size: 12px; color: var(--muted); }
 .secSub { margin: -2px 0 8px; font-size: 13px; color: var(--muted); }
 .secError { margin-top: 12px; padding: 8px 10px; border: 1px solid #ff8fb8; border-radius: 6px; color: #ff8fb8; font-size: 13px; }
 .secError[hidden] { display: none; }
@@ -289,6 +311,7 @@ button.rankRow:hover { background: rgba(255, 255, 255, .12); color: var(--text);
 .ctl { display: block; padding: 8px 0; border-bottom: 1px solid var(--line); font-weight: 600; }
 .ctlHead { display: flex; align-items: center; gap: 8px; }
 .ctlHead output, .ctlHead input.sw { margin-left: auto; }
+.ctlHead input.ctl-num + .ctlUnit { margin-left: -2px; }
 .ctlHead output { font: 700 17px var(--cond); color: var(--accent); font-variant-numeric: tabular-nums; }
 .ctl:active input.sw::after { width: 18px; }
 .ctl:active input.sw:checked::after { left: 14px; }
@@ -362,6 +385,7 @@ button.rankRow:hover { background: rgba(255, 255, 255, .12); color: var(--text);
 
 <script src="https://cdn.jsdelivr.net/npm/cytoscape@3.30.2/dist/cytoscape.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/elkjs@0.9.3/lib/elk.bundled.js"></script>
+<script src="prompt-builder.js"></script>
 <script>
 const GROUP_PALETTE = ['--g-ai', '--g-actions', '--g-game', '--g-telemetry', '--g-watch', '--g-editor'];
 let configuredGroups = [];
@@ -1662,8 +1686,7 @@ function drawNotes(flow) {
     stacked.set('prompt:' + t.key, below + 1);
     const anchor = target.isEdge() ? flowCy.add({ data: { id: `panchor-${p.id}`, w: 2, h: 2, label: '' }, classes: 'noteAnchor',
       position: base, grabbable: false, selectable: false }).id() : target.id();
-    const label = `${FEEDBACK[p.kind].label}: ${p.topic === 'other' ? p.custom : FEEDBACK[p.kind].topics[p.topic][0]}` + (p.text ? `
-${p.text}` : '');
+    const label = promptBuilder.describe(p).note;
     const offset = p.dx != null ? { x: p.dx, y: p.dy }
       : { x: -(target.isEdge() ? 30 : target.data('w') / 2) - NOTE_W / 2 - 30, y: below * 60 };
     flowCy.add({ data: { id: `prompt-${p.id}`, prompt: p, base, label, w: NOTE_W, h: noteHeight(label), wrap: NOTE_W - 18 }, classes: 'promptNote',
@@ -2024,7 +2047,7 @@ async function renderFlow() {
     flowCy.on('dragfree', 'node.promptNote', e => {
       const n = e.target.data('prompt'), base = e.target.data('base'), p = e.target.position();
       [n.dx, n.dy] = [p.x - base.x, p.y - base.y];
-      localStorage.setItem(promptStore(), JSON.stringify(allPrompt())); // not savePrompt: it redraws the chart
+      promptBuilder.save(); // quiet save: no redraw of the chart
     });
     flowCy.on('dragfree', 'node.note', e => {
       const n = e.target.data('note'), base = e.target.data('base'), p = e.target.position();
@@ -2093,7 +2116,7 @@ function flowStyle() {
 // Expressions are parsed here into closures; config text is never run as JavaScript.
 const EXPR_TOKEN = /\s*(?:((?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)|'((?:[^'\\]|\\.)*)'|([A-Za-z_]\w*)|(==|!=|<=|>=|&&|\|\||[-+*/!<>?:(),])|(\S))/y;
 const EXPR_FUNCTIONS = { // name: [fewest args, most args, run]
-  min: [1, Infinity, Math.min], max: [1, Infinity, Math.max], abs: [1, 1, Math.abs], sqrt: [1, 1, Math.sqrt],
+  min: [1, Infinity, Math.min], max: [1, Infinity, Math.max], abs: [1, 1, Math.abs], exp: [1, 1, Math.exp], sqrt: [1, 1, Math.sqrt],
   round: [1, 1, Math.round], floor: [1, 1, Math.floor], ceil: [1, 1, Math.ceil], pow: [2, 2, Math.pow],
   clamp: [3, 3, (x, lo, hi) => Math.min(hi, Math.max(lo, x))], clamp01: [1, 1, x => Math.min(1, Math.max(0, x))],
   lerp: [3, 3, (a, b, t) => a + (b - a) * t],
@@ -2210,7 +2233,9 @@ function formatValue(value, format) {
   if (!Number.isFinite(value)) return '—';
   if (format === 'percent') return Math.round(value * 100) + '%';
   if (format === 'fixed2') return value.toFixed(2);
+  if (format === 'fixed3') return value.toFixed(3);
   if (format === 'fixed1') return value.toFixed(1);
+  if (format === 'meter') return value.toFixed(1) + ' m';
   if (format === 'int') return String(Math.round(value));
   if (format === 'sec') return value.toFixed(2) + ' s';
   return String(Math.round(value * 1000) / 1000);
@@ -2252,11 +2277,17 @@ function readSections(list) {
     const controls = asList(s.controls).filter(c => configText(c.id) && ['slider', 'toggle', 'select'].includes(c.type)).map(normalizeControl);
     const compute = asList(s.compute).filter(c => configText(c.id)).map(c => ({ id: c.id, run: compile(c.expr, c.id) }));
     const blocks = asList(s.blocks).map(b => ({ ...b,
-      items: asList(b.items).map((item, i) => ({ ...item, run: compile(item.value, item.label || item.id || `item ${i + 1}`) })),
+      items: asList(b.items).map((item, i) => {
+        const name = item.label || item.id || `item ${i + 1}`;
+        return { ...item, run: compile(item.value, name),
+          enabledRun: configText(item.enabled) ? compile(item.enabled, `${name} (enabled)`) : null };
+      }),
+      activeTagRun: b.type === 'ranking' && configText(b.activeTag) ? compile(b.activeTag, `${b.title ?? 'ranking'} (activeTag)`) : null,
+      xOptions: asList(b.xOptions).filter(o => configText(o.id)),
       series: asList(b.series).map((line, i) => ({ ...line, run: compile(line.value, line.label || `series ${i + 1}`) })),
     }));
     return { id: s.id, label: configText(s.label) || s.id, icon: iconName(s.icon, 'sliders'), intro: configText(s.intro),
-      presets: asList(s.presets), controls, compute, blocks, errors, values: new Map(controls.map(c => [c.id, c.initial])) };
+      presets: asList(s.presets), groups: asList(s.groups).filter(g => configText(g.id)), controls, compute, blocks, errors, values: new Map(controls.map(c => [c.id, c.initial])) };
   });
 }
 
@@ -2383,15 +2414,24 @@ function buildSection(section) {
       el('button', { type: 'button', class: 'mini', onclick: () => set(Object.fromEntries(section.controls.map(c => [c.id, c.initial]))) },
         el('i', { class: 'ph-fill ph-arrow-counter-clockwise' }), 'Sıfırla')));
   }
+  // A control's `group` names a declared group by id or label, or is a plain heading of its own.
+  const declared = new Map(section.groups.map(g => [g.id, { label: configText(g.label) || g.id, collapsed: g.collapsed === true, controls: [] }]));
+  const byLabel = new Map([...declared].map(([id, g]) => [g.label, id]));
   const groups = new Map();
   for (const c of section.controls) {
-    const group = configText(c.group);
-    if (!groups.has(group)) groups.set(group, []);
-    groups.get(group).push(c);
+    const name = configText(c.group);
+    const key = declared.has(name) ? name : byLabel.get(name) ?? name;
+    if (!groups.has(key)) groups.set(key, declared.get(key) ?? { label: name, collapsed: false, controls: [] });
+    groups.get(key).controls.push(c);
   }
-  for (const [group, controls] of groups) {
-    if (group) panel.push(el('h2', {}, group));
-    panel.push(...controls.map(c => sectionControl(section, c, syncs, update)));
+  const ordered = [...declared.keys()].filter(k => groups.has(k)).map(k => [k, groups.get(k)]);
+  for (const entry of groups) if (!declared.has(entry[0])) ordered.push(entry);
+  if (!declared.size) ordered.splice(0, ordered.length, ...groups); // no declared groups: order of first appearance
+  for (const [, group] of ordered) {
+    const rows = group.controls.map(c => sectionControl(section, c, syncs, update));
+    if (!group.label) panel.push(...rows);
+    else panel.push(el('details', { class: 'ctl-group', ...(group.collapsed ? {} : { open: '' }) },
+      el('summary', {}, group.label, el('small', {}, String(rows.length))), ...rows));
   }
   document.getElementById('sectionControls').replaceChildren(...panel);
 
@@ -2400,7 +2440,8 @@ function buildSection(section) {
     const make = { ranking: rankingBlock, curve: curveBlock, breakdown: breakdownBlock, callout: calloutBlock }[b.type];
     if (!make) return null;
     const card = el('section', { class: 'secCard' + (b.type === 'curve' ? ' wide' : '') },
-      el('h2', {}, b.title ?? ''), b.subtitle ? el('p', { class: 'secSub' }, b.subtitle) : null);
+      el('div', { class: 'secHead' }, el('h2', {}, b.title ?? ''),
+        promptBuilder.createTriggerButton(() => blockTarget(section, b))), b.subtitle ? el('p', { class: 'secSub' }, b.subtitle) : null);
     const refresh = make(section, b, card, set);
     if (refresh) blocks.push(refresh);
     return card;
@@ -2417,6 +2458,20 @@ function buildSection(section) {
   update();
 }
 
+// What a prompt note about a block carries: the block, the values on screen right now and the formulas it shows.
+const BLOCK_KIND = { ranking: 'logic', curve: 'viz', breakdown: 'formula', callout: 'general' };
+function blockTarget(section, block) {
+  const values = section.controls.map(c => {
+    const v = section.values.get(c.id);
+    return `${c.label}=${c.type === 'toggle' ? (v ? 'on' : 'off') : c.type === 'select' ? String(c.options.find(o => o.value === v)?.label ?? v) : formatValue(v, c.format)}`;
+  });
+  const formulas = block.items.map(i => i.formula ? `${i.label ?? i.id ?? ''}: ${i.formula}` : null).filter(Boolean);
+  const view = block.type === 'curve' ? `x=${block.xSel ?? block.x}` : '';
+  return { scope: 'section', kind: BLOCK_KIND[block.type], label: block.title || block.type, sectionTitle: section.label,
+    where: `section "${section.id}", ${block.type} block`,
+    meta: [values.length ? 'values: ' + values.join(', ') : '', view, ...formulas.length ? ['formulas: ' + formulas.join(' | ')] : []].filter(Boolean).join('; ') };
+}
+
 function sectionControl(section, c, syncs, update) {
   const change = value => { section.values.set(c.id, value); update(); };
   if (c.type === 'toggle') {
@@ -2430,16 +2485,28 @@ function sectionControl(section, c, syncs, update) {
     syncs.push(() => { input.selectedIndex = c.options.findIndex(o => o.value === section.values.get(c.id)); });
     return el('label', { class: 'ctl' }, c.label, input);
   }
-  const out = el('output');
+  // Percent controls hold 0..1 but are typed as 0..100.
+  const pct = c.format === 'percent';
+  const num = el('input', { type: 'number', class: 'ctl-num', 'aria-label': c.label,
+    min: pct ? c.min * 100 : c.min, max: pct ? c.max * 100 : c.max, step: pct ? c.step * 100 : c.step });
+  const unit = pct ? el('span', { class: 'ctlUnit' }, '%') : c.format === 'meter' ? el('span', { class: 'ctlUnit' }, 'm')
+    : c.format === 'sec' ? el('span', { class: 'ctlUnit' }, 's') : null;
   const input = el('input', { type: 'range', min: c.min, max: c.max, step: c.step, oninput: () => change(Number(input.value)) });
+  const typed = () => {
+    if (num.value.trim() === '' || !Number.isFinite(Number(num.value))) return;
+    change(controlValue(c, pct ? Number(num.value) / 100 : Number(num.value)));
+  };
+  num.addEventListener('input', typed);
+  num.addEventListener('change', () => { typed(); num.value = shown(section.values.get(c.id)); }); // snap the box back into range
+  const shown = v => String(Number((pct ? v * 100 : v).toFixed(4)));
   syncs.push(() => {
     const value = section.values.get(c.id);
     input.value = value;
-    out.textContent = formatValue(value, c.format);
-    input.setAttribute('aria-valuetext', out.textContent);
+    if (document.activeElement !== num) num.value = shown(value);
+    input.setAttribute('aria-valuetext', formatValue(value, c.format));
     input.style.setProperty('--p', (value - c.min) / (c.max - c.min) * 100 + '%');
   });
-  return el('label', { class: 'ctl' }, el('span', { class: 'ctlHead' }, c.label, out), input);
+  return el('label', { class: 'ctl' }, el('span', { class: 'ctlHead' }, c.label, num, unit), input);
 }
 
 function rankingBlock(section, block, card) {
@@ -2453,23 +2520,54 @@ function rankingBlock(section, block, card) {
       { class: 'rankRow', style: `--c:${sectionColor(item.color, i)}`, ...(typeId ? { type: 'button', title: `Show ${byId.get(typeId).name} on the map`, onclick: () => select(typeId) } : {}) },
       el('span', { class: 'rankTop' }, item.label ?? item.id ?? '', badge, score),
       el('span', { class: 'rankTrack' }, bar),
-      item.note ? el('span', { class: 'rankNote' }, item.note) : null);
-    return { item, node, score, badge, bar, value: 0 };
+      item.note ? el('span', { class: 'rankNote' }, item.note) : null,
+      configText(item.formula) ? el('code', { class: 'formula-line' }, item.formula) : null);
+    // The top-row chips: priority tag, and "no condition" when the row is switched off.
+    const tag = configText(item.tag);
+    const tagChip = tag ? el('span', { class: 'rankTag' }, tag) : null;
+    const noCond = el('span', { class: 'rankNoCond', hidden: '' }, 'Koşul yok');
+    node.firstChild.insertBefore(noCond, score);
+    if (tagChip) node.firstChild.insertBefore(tagChip, noCond);
+    return { item, node, score, badge, bar, tag, noCond, value: 0, on: true };
   });
+  const hasTags = !!block.activeTagRun;
+  let onlyActive = false, lastEnv = null;
+  if (hasTags) {
+    const pills = [['Tümü', false], ['Sadece aktif öncelik', true]].map(([label, only]) =>
+      el('button', { type: 'button', class: 'mini pill', onclick: () => { onlyActive = only; sync(); render(lastEnv); } }, label));
+    const sync = () => pills.forEach((p, i) => p.setAttribute('aria-pressed', String(!!i === onlyActive)));
+    sync();
+    card.append(el('div', { class: 'secTools' }, el('span', { class: 'toolLabel' }, 'Göster:'), ...pills));
+  }
   card.append(list);
-  return env => {
+  const render = env => {
+    if (!env) return;
+    lastEnv = env;
+    const activeTag = hasTags ? String(block.activeTagRun(env) ?? '') : '';
     for (const row of rows) {
       const value = Number(row.item.run(env));
       row.value = Number.isFinite(value) ? value : 0;
       row.score.textContent = formatValue(value, row.item.format ?? block.format ?? 'fixed2');
+      const flag = row.item.enabledRun ? row.item.enabledRun(env) : true;
+      row.on = !!flag && flag !== 'false';
+      row.active = !!activeTag && row.tag === activeTag;
+      row.node.classList.toggle('disabled', !row.on);
+      row.node.classList.toggle('tagged', row.active && row.on);
+      row.node.classList.toggle('dim', !!activeTag && !row.active && row.on);
+      row.noCond.hidden = row.on;
+      row.node.hidden = onlyActive && !!activeTag && !row.active;
     }
-    const sorted = [...rows].sort((a, b) => b.value - a.value);
-    const scale = Math.max(1, ...rows.map(r => r.value));
-    sorted.forEach((row, i) => {
-      row.bar.style.width = Math.max(0, row.value / scale) * 100 + '%';
-      row.node.classList.toggle('win', i === 0);
-      row.badge.hidden = i !== 0;
-      if (i === 0) row.badge.lastChild.textContent = sorted.length > 1 ? '+' + (row.value - sorted[1].value).toFixed(2) : '';
+    // Switched-off rows sink to the bottom and never win; the active priority's rows lead.
+    const rank = r => (r.on ? 0 : 2) + (activeTag && !r.active ? 1 : 0);
+    const sorted = [...rows].sort((a, b) => rank(a) - rank(b) || b.value - a.value);
+    const pool = sorted.filter(r => rank(r) === rank(sorted[0]) && r.on);
+    const scale = Math.max(1, ...rows.filter(r => r.on).map(r => r.value));
+    sorted.forEach(row => {
+      const win = row === pool[0];
+      row.bar.style.width = (row.on ? Math.max(0, row.value / scale) * 100 : 0) + '%';
+      row.node.classList.toggle('win', win);
+      row.badge.hidden = !win;
+      if (win) row.badge.lastChild.textContent = pool.length > 1 ? '+' + (row.value - pool[1].value).toFixed(2) : '';
     });
     if (sorted.every((row, i) => list.children[i] === row.node)) return;
     const before = new Map(rows.filter(r => r.node.isConnected).map(r => [r, r.node.offsetTop]));
@@ -2477,6 +2575,7 @@ function rankingBlock(section, block, card) {
     for (const [row, top] of before) if (top !== row.node.offsetTop)
       animate(row.node, [{ translate: `0 ${top - row.node.offsetTop}px` }, { translate: '0 0' }], 250);
   };
+  return render;
 }
 
 const svgEl = (tag, props = {}, text) => {
@@ -2493,27 +2592,46 @@ function niceStep(range, count) {
 }
 
 function curveBlock(section, block, card, set) {
-  const control = section.controls.find(c => c.id === block.x);
-  const slider = control?.type === 'slider' ? control : null;
-  const minX = Number.isFinite(block.minX) ? block.minX : slider?.min ?? 0;
-  const maxX = Number.isFinite(block.maxX) && block.maxX > minX ? block.maxX : slider?.max > minX ? slider.max : minX + 1;
+  // The x axis: `block.x`, or one of `xOptions` (each names a control and may bring its own range and label).
+  let xId, slider, minX, maxX, xLabel;
+  const chooseX = id => {
+    const opt = block.xOptions.find(o => o.id === id);
+    const src = opt ?? block;
+    xId = opt ? opt.id : block.x;
+    block.xSel = xId;
+    const control = section.controls.find(c => c.id === xId);
+    slider = control?.type === 'slider' ? control : null;
+    minX = Number.isFinite(src.minX) ? src.minX : slider?.min ?? 0;
+    maxX = Number.isFinite(src.maxX) && src.maxX > minX ? src.maxX : slider?.max > minX ? slider.max : minX + 1;
+    xLabel = opt ? opt.xLabel ?? opt.label : block.xLabel;
+  };
+  chooseX(block.xOptions.some(o => o.id === block.x) ? block.x : block.xOptions[0]?.id ?? block.x);
   const steps = Math.min(400, Math.max(2, Math.round(block.steps) || 40));
   const colors = block.series.map((s, i) => sectionColor(s.color, i));
   const svg = svgEl('svg', { class: 'curveSvg' + (slider ? ' scrub' : ''), role: 'img', 'aria-label': block.title ?? 'Curve' });
   const wrap = el('div', {}, svg);
+  let lastEnv;
+  if (block.xOptions.length > 1) {
+    const pills = block.xOptions.map(o => el('button', { type: 'button', class: 'mini pill',
+      onclick: () => { chooseX(o.id); mark(); if (lastEnv) draw(lastEnv); } }, configText(o.label) || o.id));
+    const mark = () => pills.forEach((p, i) => p.setAttribute('aria-pressed', String(block.xOptions[i].id === xId)));
+    mark();
+    card.append(el('div', { class: 'secTools' }, el('span', { class: 'toolLabel' }, 'X ekseni:'), ...pills));
+  }
   card.append(el('div', { class: 'curveLegend' }, block.series.map((s, i) =>
     el('span', { style: `--c:${colors[i]}` }, el('i'), s.label ?? ''))), wrap);
   const L = 48, R = 14, T = 10, H = 260, B = 40;
-  let width = 600, lastEnv;
+  let width = 600;
 
   const draw = env => {
     lastEnv = env;
+    svg.classList.toggle('scrub', !!slider);
     width = Math.max(240, wrap.clientWidth || width);
     svg.setAttribute('viewBox', `0 0 ${width} ${H}`);
     const xs = Array.from({ length: steps + 1 }, (_, i) => minX + (maxX - minX) * i / steps);
-    const sweep = xs.map(x => evaluateSection(section, null, [block.x, x]));
+    const sweep = xs.map(x => evaluateSection(section, null, [xId, x]));
     const lines = block.series.map(s => sweep.map(e => Number(s.run(e))));
-    const now = Number(env.vars.get(block.x));
+    const now = Number(env.vars.get(xId));
     const current = block.series.map(s => Number(s.run(env)));
     const all = [...lines.flat(), ...current].filter(Number.isFinite);
     let low = all.reduce((a, b) => Math.min(a, b), 0), high = all.reduce((a, b) => Math.max(a, b), 0);
@@ -2535,7 +2653,7 @@ function curveBlock(section, block, card, set) {
       nodes.push(svgEl('line', { class: 'gridLine', x1: px(x), x2: px(x), y1: T, y2: H - B }),
         svgEl('text', { x: px(x), y: H - B + 16, 'text-anchor': i === 0 ? 'start' : i === 4 ? 'end' : 'middle' }, formatValue(x, slider?.format)));
     }
-    if (block.xLabel) nodes.push(svgEl('text', { x: (L + width - R) / 2, y: H - 6, 'text-anchor': 'middle' }, block.xLabel));
+    if (xLabel) nodes.push(svgEl('text', { x: (L + width - R) / 2, y: H - 6, 'text-anchor': 'middle' }, xLabel));
     if (block.yLabel) nodes.push(svgEl('text', { x: 12, y: (T + H - B) / 2, 'text-anchor': 'middle', transform: `rotate(-90 12 ${(T + H - B) / 2})` }, block.yLabel));
     lines.forEach((ys, i) => {
       let d = '', pen = 'M';
@@ -2559,8 +2677,9 @@ function curveBlock(section, block, card, set) {
   };
 
   // Drag across the chart to move x. The svg itself stays in place, so it keeps the pointer while redrawing.
-  if (slider) {
+  {
     const scrub = e => {
+      if (!slider) return;
       const box = svg.getBoundingClientRect();
       const ratio = ((e.clientX - box.left) * width / box.width - L) / (width - L - R);
       const x = minX + Math.min(1, Math.max(0, ratio)) * (maxX - minX);
@@ -2568,7 +2687,7 @@ function curveBlock(section, block, card, set) {
       set({ [slider.id]: Number(snapped.toFixed(10)) });
     };
     svg.addEventListener('pointerdown', e => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || !slider) return;
       svg.setPointerCapture(e.pointerId);
       scrub(e);
     });
@@ -2588,7 +2707,8 @@ function breakdownBlock(section, block, card) {
     const source = configText(item.source);
     return { item, value, node: el('div', { class: 'kpi', ...(source ? { title: 'C#: ' + source } : {}) },
       el('small', {}, item.label ?? ''), value,
-      source ? el('small', {}, el('span', { class: 'csTag' }, 'C#'), source) : null) };
+      source ? el('small', {}, el('span', { class: 'csTag' }, 'C#'), source) : null,
+      configText(item.formula) ? el('code', { class: 'formula-line' }, item.formula) : null) };
   });
   card.append(el('div', { class: 'kpis' }, cells.map(c => c.node)));
   return env => { for (const c of cells) c.value.textContent = formatValue(c.item.run(env), c.item.format); };
@@ -2627,148 +2747,27 @@ function renderSectionSources(section, box, reads) {
     }));
 }
 
-// ---------- Prompt builder: feedback on flows, gathered into one prompt to paste into a chat ----------
-const cap = s => s[0].toUpperCase() + s.slice(1);
-// Kind → its topics; each topic is [menu text, sentence for the prompt given the target's description].
-const FEEDBACK = {
-  question: { label: 'Question', plural: 'Questions', topics: {
-    why: ['Why is it like this?', t => `Why is ${t} built this way?`],
-    what: ['What does it do?', t => `What does ${t} do, and when does it run?`],
-    game: ['How does it look in the game?', t => `What does ${t} look like in the game?`],
-    better: ['Is there a better way?', t => `Is there a better way to do ${t}?`] } },
-  change: { label: 'Design change', plural: 'Design changes', topics: {
-    change: ['Change how it works', t => `Change how ${t} works.`],
-    split: ['Split it out on its own', t => `Split ${t} out into its own step or action.`],
-    merge: ['Merge it with another step', t => `Merge ${t} with another step.`],
-    move: ['Move it elsewhere in the flow', t => `Move ${t} to a different place in the flow.`],
-    remove: ['Remove it', t => `Remove ${t}.`] } },
-  problem: { label: 'Problem', plural: 'Problems', topics: {
-    wrong: ['Behaves wrongly', t => `${cap(t)} seems to behave wrongly.`],
-    mismatch: ['Chart does not match the code', t => `The chart for ${t} does not match what the code does.`] } },
-  chart: { label: 'Chart wording', plural: 'Chart wording', topics: {
-    unclear: ['Label is unclear', t => `The label of ${t} is hard to understand; reword it.`],
-    explain: ['Needs more explanation', t => `Add more explanation to ${t} in the chart.`] } },
-};
-let promptItems, updatePromptBar = () => {};
-const promptStore = () => 'codemap.prompt.' + (data.repo || location.pathname);
-const allPrompt = () => promptItems ??= JSON.parse(localStorage.getItem(promptStore()) || '[]');
-const savePrompt = () => { localStorage.setItem(promptStore(), JSON.stringify(allPrompt())); updatePromptBar(); if (showingFlow) drawNotes(flowPath.at(-1)); };
-
-function targetText({ on, label, flowTitle, where }) {
-  if (on === 'flow') return `the whole flow “${flowTitle}” (${where})`;
-  return `the ${on === 'arrow' ? 'arrow' : 'box'} “${label}” in the flow “${flowTitle}” (${where})`;
-}
-
-function promptSentence(item) {
-  const kind = FEEDBACK[item.kind], t = targetText(item.target);
-  return item.topic === 'other' ? `${kind.label} about ${t}, on: ${item.custom}.` : kind.topics[item.topic][1](t);
-}
-
-function buildPrompt() {
-  const items = allPrompt();
-  const source = data.repo ? ` (${data.repo}, branch ${BRANCH}${data.commit ? `, commit ${data.commit.slice(0, 7)}` : ''})` : '';
-  let n = 0;
-  const parts = Object.entries(FEEDBACK).map(([k, kind]) => [kind, items.filter(i => i.kind === k)]).filter(([, list]) => list.length)
-    .map(([kind, list]) => `${kind.plural}:\n` + list.map(i => `${++n}. ${promptSentence(i)}` + (i.text ? `\n   ${i.text.replace(/\n/g, '\n   ')}` : '')).join('\n'));
-  const changes = items.some(i => i.kind !== 'question');
-  return [`Feedback on the flowcharts of the code map "${document.title}"${source}.`, ...parts,
-    changes ? 'Answer the questions first. For each change, explain what it would change and wait for my OK before editing any code.'
-      : 'Please answer these questions.'].join('\n\n');
-}
+// ---------- Prompt builder: feedback on flows and sections, gathered into one prompt (see prompt-builder.js) ----------
+const promptBuilder = PromptBuilder.create({
+  storageKey: () => 'codemap.prompt.' + (data.repo || location.pathname),
+  getContext: () => ({ title: document.title,
+    source: data.repo ? `${data.repo}, branch ${BRANCH}${data.commit ? `, commit ${data.commit.slice(0, 7)}` : ''}` : '' }),
+  onItemsChange: () => { if (showingFlow) drawNotes(flowPath.at(-1)); },
+});
+const allPrompt = () => promptBuilder.all();
+const showPrompt = () => promptBuilder.showPrompt();
 
 function feedbackSection(flow, target) {
   const t = byId.get(flow.typeId);
-  const full = { ...target, flow: flow.id, flowTitle: flow.title, where: `${t?.name ?? flow.typeId}.${flow.method}, ${flow.file}:${target.line ?? flow.line}` };
-  const kind = el('select', { 'aria-label': 'Kind of feedback' }, Object.entries(FEEDBACK).map(([k, v]) => el('option', { value: k }, v.label)));
-  const topic = el('select', { 'aria-label': 'Topic' });
-  const custom = el('input', { type: 'text', placeholder: 'Your own topic', 'aria-label': 'Your own topic', hidden: '' });
-  const text = el('textarea', { rows: '2', placeholder: 'Details (optional)', 'aria-label': 'Details' });
-  const error = el('div', { class: 'formError', role: 'alert' });
-  const fillTopics = () => {
-    topic.replaceChildren(...Object.entries(FEEDBACK[kind.value].topics).map(([k, [label]]) => el('option', { value: k }, label)),
-      el('option', { value: 'other' }, 'Other, I write the topic…'));
-    custom.hidden = true;
-  };
-  kind.onchange = fillTopics;
-  topic.onchange = () => { custom.hidden = topic.value !== 'other'; if (!custom.hidden) custom.focus(); };
-  custom.oninput = () => { error.textContent = ''; };
-  fillTopics();
-  const add = el('button', { type: 'button', onclick: () => {
-    const own = custom.value.trim();
-    if (topic.value === 'other' && !own) { error.textContent = 'Write your topic first.'; custom.focus(); return; }
-    allPrompt().push({ id: Date.now().toString(36), kind: kind.value, topic: topic.value, custom: own, text: text.value.trim(), target: full });
-    savePrompt();
-    text.value = custom.value = '';
-    confirmButton(add, 'Added', 'Add to prompt', 1400);
-  } }, swapIcon('chat-centered-text', 'check'), el('span', {}, 'Add to prompt'));
-  return el('div', { class: 'notes feedback' },
-    el('h2', {}, el('i', { class: 'ph-fill ph-chat-centered-text' }), 'Feedback for the prompt'),
-    el('div', { class: 'rel' }, 'About ', el('strong', {}, target.on === 'flow' ? `the whole flow “${flow.title}”` : target.label)),
-    el('div', { class: 'fbRow' }, kind, topic), custom, text, error, el('div', { class: 'tourBar' }, add));
+  return promptBuilder.renderFeedbackBox({ ...target, scope: 'flow', flow: flow.id, flowTitle: flow.title,
+    where: `${t?.name ?? flow.typeId}.${flow.method}, ${flow.file}:${target.line ?? flow.line}` });
 }
 
 function initPrompt() {
-  const count = el('span');
-  const bar = el('div', { id: 'promptBar', hidden: '' }, el('i', { class: 'ph-fill ph-chat-centered-text' }), count,
-    el('button', { type: 'button', onclick: () => showPrompt() }, el('i', { class: 'ph-fill ph-eye' }), 'View prompt'));
-  document.body.append(bar, el('dialog', { id: 'promptDialog', 'aria-label': 'Prompt' }));
-  let shown = null;
-  updatePromptBar = () => {
-    const n = allPrompt().length;
-    // The first item slides the bar in (CSS); later ones pulse it.
-    if (shown && n > shown) animate(bar, [{ scale: 1 }, { scale: 1.08 }, { scale: 1 }], 350);
-    shown = n;
-    bar.hidden = !n;
-    count.textContent = `Prompt · ${n} ${n === 1 ? 'item' : 'items'}`;
-  };
-  updatePromptBar();
-}
-
-// A button that acts only after being held (pointer, Enter or Space); letting go early resets it.
-function holdButton(icon, label, holding, action) {
-  let timer = null;
-  const stop = () => { clearTimeout(timer); timer = null; button.classList.remove('holding'); };
-  const start = () => {
-    if (timer) return;
-    button.classList.add('holding');
-    timer = setTimeout(() => {
-      stop();
-      if (button.isConnected && button.closest('dialog')?.open) action(); // Escape may have closed it meanwhile
-    }, 850);
-  };
-  const isKey = e => e.key === 'Enter' || e.key === ' ';
-  const button = el('button', { type: 'button', class: 'hold', title: 'Press and hold',
-    onpointerdown: e => { if (e.button === 0) start(); }, onpointerup: stop, onpointerleave: stop, onpointercancel: stop, onblur: stop,
-    onkeydown: e => { if (isKey(e)) { e.preventDefault(); if (!e.repeat) start(); } },
-    onkeyup: e => { if (isKey(e)) { e.preventDefault(); stop(); } },
-    oncontextmenu: e => e.preventDefault() },
-    el('span', { class: 'holdFill', 'aria-hidden': 'true' }), el('i', { class: 'ph-fill ph-' + icon }),
-    el('span', { class: 'holdText' }, el('span', {}, label), el('span', {}, holding)));
-  return button;
-}
-
-function showPrompt() {
-  const dialog = document.getElementById('promptDialog');
-  const out = el('textarea', { readonly: '', rows: '14', 'aria-label': 'Prompt text' }, buildPrompt());
-  const copy = el('button', { type: 'button', onclick: async () => {
-    try { await navigator.clipboard.writeText(out.value); } catch { out.select(); document.execCommand('copy'); }
-    confirmButton(copy, 'Copied', 'Copy', 1600);
-  } }, swapIcon('copy', 'check'), el('span', {}, 'Copy'));
-  const clear = holdButton('trash', 'Clear all', 'Hold to clear…', () => { promptItems = []; savePrompt(); dialog.close(); });
-  dialog.replaceChildren(
-    el('h2', {}, el('i', { class: 'ph-fill ph-chat-centered-text' }), 'Prompt'),
-    ...allPrompt().map(item => el('div', { class: 'noteRow' },
-      el('div', { class: 'noteBody' }, `${FEEDBACK[item.kind].label} · ${item.topic === 'other' ? item.custom : FEEDBACK[item.kind].topics[item.topic][0]}`,
-        el('small', {}, item.target.on === 'flow' ? `Whole flow: ${item.target.flowTitle}` : `${item.target.flowTitle} › ${item.target.label}`)),
-      el('button', { type: 'button', class: 'mini', title: 'Remove from prompt', 'aria-label': 'Remove from prompt', onclick: () => {
-        promptItems = allPrompt().filter(x => x !== item);
-        savePrompt();
-        if (promptItems.length) showPrompt(); else dialog.close();
-      } }, el('i', { class: 'ph-fill ph-trash' })))),
-    out,
-    el('div', { class: 'tourBar' }, copy, clear,
-      el('button', { type: 'button', onclick: () => dialog.close() }, 'Close')));
-  if (!dialog.open) dialog.showModal();
+  const bar = el('div', { id: 'promptBar', hidden: '' });
+  const dialog = el('dialog', { id: 'promptDialog', 'aria-label': 'Prompt' });
+  document.body.append(bar, dialog);
+  promptBuilder.mountBar(bar, dialog);
 }
 
 // ---------- Edit on GitHub and hand out tasks ----------
