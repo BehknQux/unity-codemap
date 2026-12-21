@@ -267,6 +267,26 @@ input.ctl-num { margin-left: auto; width: 76px; font: 700 15px var(--cond); font
   background: rgba(0, 0, 0, .25); border: 1px solid rgba(255, 255, 255, .28); border-radius: 4px; padding: 2px 6px; }
 .ctlUnit { color: var(--muted); font: 600 13px var(--cond); }
 .formula-line { display: block; margin-top: 3px; font: 12px ui-monospace, "Cascadia Code", Consolas, monospace; color: var(--muted); overflow-wrap: anywhere; }
+.ctl-dot { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 6px currentColor; }
+.terms { margin-top: 6px; }
+.terms-bar { display: flex; height: 5px; margin-bottom: 6px; border-radius: 3px; overflow: hidden; background: rgba(255, 255, 255, .08); }
+.terms-bar[hidden] { display: none; }
+.terms-seg { display: block; height: 100%; transition: width .22s cubic-bezier(.22, 1, .36, 1); }
+.terms-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 5px; }
+.term-pill { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px 1px 6px; border: 1px solid var(--tc); border-radius: 999px;
+  background: color-mix(in srgb, var(--tc) 14%, transparent); font: 600 12px var(--cond); letter-spacing: .02em; color: var(--text); transition: opacity .15s; }
+.term-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--tc); }
+.term-pill b { font-weight: 700; font-variant-numeric: tabular-nums; color: #fff; }
+.term-op { color: var(--muted); font: 600 13px var(--cond); opacity: .7; }
+.term-zero { opacity: .45; }
+.formula-details { margin-top: 5px; font-size: 12px; }
+.formula-details > summary { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; list-style: none; color: var(--muted); font: 600 11px var(--cond); letter-spacing: .06em; text-transform: uppercase; }
+.formula-details > summary::-webkit-details-marker { display: none; }
+.formula-details > summary::before { content: '▸'; transition: rotate .15s; }
+.formula-details[open] > summary::before { rotate: 90deg; }
+.formula-body { margin-top: 4px; padding: 6px 8px; border-radius: 6px; background: rgba(0, 0, 0, .22); color: var(--muted);
+  font: 12px/1.6 ui-monospace, "Cascadia Code", Consolas, monospace; overflow-wrap: anywhere; }
+.f-tok { padding: 0 4px; border-radius: 3px; color: var(--tc); background: color-mix(in srgb, var(--tc) 14%, transparent); border-bottom: 1px solid var(--tc); font-weight: 600; }
 .rankRow[hidden] { display: none; }
 .rankRow.disabled { opacity: .45; filter: grayscale(.6); }
 .rankRow.dim { opacity: .6; }
@@ -320,12 +340,12 @@ button.rankRow:hover { background: rgba(255, 255, 255, .12); color: var(--text);
 .ctl select option { background: #2b0a3d; color: var(--text); }
 .ctl input[type=range] { appearance: none; -webkit-appearance: none; width: 100%; height: 18px; margin: 4px 0 0; background: transparent; cursor: pointer; }
 .ctl input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px;
-  background: linear-gradient(90deg, var(--accent) var(--p, 0%), rgba(255, 255, 255, .18) var(--p, 0%)); }
+  background: linear-gradient(90deg, var(--ctl-color, var(--accent)) var(--p, 0%), rgba(255, 255, 255, .18) var(--p, 0%)); }
 .ctl input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -5px; border-radius: 50%; background: #fff;
-  border: 3px solid var(--accent); box-shadow: 0 0 10px var(--accent); }
+  border: 3px solid var(--ctl-color, var(--accent)); box-shadow: 0 0 10px var(--ctl-color, var(--accent)); }
 .ctl input[type=range]::-moz-range-track { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .18); }
-.ctl input[type=range]::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--accent); }
-.ctl input[type=range]::-moz-range-thumb { width: 10px; height: 10px; border-radius: 50%; background: #fff; border: 3px solid var(--accent); box-shadow: 0 0 10px var(--accent); }
+.ctl input[type=range]::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--ctl-color, var(--accent)); }
+.ctl input[type=range]::-moz-range-thumb { width: 10px; height: 10px; border-radius: 50%; background: #fff; border: 3px solid var(--ctl-color, var(--accent)); box-shadow: 0 0 10px var(--ctl-color, var(--accent)); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after, ::backdrop { animation-duration: .01ms !important; animation-iteration-count: 1 !important;
     transition-duration: 0s !important; transition-delay: 0s !important; }
@@ -2280,7 +2300,8 @@ function readSections(list) {
     const blocks = asList(s.blocks).map(b => ({ ...b,
       items: asList(b.items).map((item, i) => {
         const name = item.label || item.id || `item ${i + 1}`;
-        return { ...item, run: compile(item.value, name),
+        const terms = asList(item.terms).filter(t => configText(t.value)).map(t => ({ ...t, run: compile(t.value, `${name} › ${t.label ?? t.value}`) }));
+        return { ...item, terms, run: compile(item.value, name),
           enabledRun: configText(item.enabled) ? compile(item.enabled, `${name} (enabled)`) : null };
       }),
       activeTagRun: b.type === 'ranking' && configText(b.activeTag) ? compile(b.activeTag, `${b.title ?? 'ranking'} (activeTag)`) : null,
@@ -2473,18 +2494,82 @@ function blockTarget(section, block) {
     meta: [values.length ? 'values: ' + values.join(', ') : '', view, ...formulas.length ? ['formulas: ' + formulas.join(' | ')] : []].filter(Boolean).join('; ') };
 }
 
+// A configured colour, or '' when it is missing or not a valid CSS colour.
+const validColor = color => {
+  const value = configText(color);
+  return value && !/^--/.test(value) && CSS.supports('color', value) ? value : '';
+};
+
+// `{{Label|#hex}}` tokens become coloured spans; everything else stays plain text. Built from DOM nodes only.
+function renderFormulaTokens(text) {
+  const out = [];
+  const re = /\{\{([^|{}]+)\|([^{}]+)\}\}/g;
+  let last = 0;
+  for (let m; (m = re.exec(text));) {
+    if (m.index > last) out.push(document.createTextNode(text.slice(last, m.index)));
+    const color = validColor(m[2]);
+    out.push(color ? el('span', { class: 'f-tok', style: `--tc:${color}` }, m[1].trim()) : document.createTextNode(m[1]));
+    last = re.lastIndex;
+  }
+  if (last < text.length) out.push(document.createTextNode(text.slice(last)));
+  return out;
+}
+
+// Closed-by-default formula detail, or null when the item has no formula.
+const formulaDetails = item => configText(item.formula)
+  ? el('details', { class: 'formula-details' }, el('summary', {}, 'Formül'), el('div', { class: 'formula-body' }, renderFormulaTokens(item.formula)))
+  : null;
+
+// Live colour-matched term pills plus the contribution bar. Returns { node, update(env) } or null.
+function termsView(item) {
+  const terms = item.terms ?? [];
+  if (!terms.length) return null;
+  const arrow = terms.findIndex(t => t.op === '→');
+  const barTerms = terms.map((t, i) => i).filter(i => (arrow < 0 || i < arrow) && (!terms[i].op || terms[i].op === '+'));
+  const parts = terms.map(t => {
+    const color = validColor(t.color) || 'var(--muted)';
+    const num = el('b');
+    const pill = el('span', { class: 'term-pill', style: `--tc:${color}` }, el('i', { class: 'term-dot' }), el('span', { class: 'term-label' }, t.label ?? ''), num);
+    return { t, num, pill, seg: el('span', { class: 'terms-seg', style: `background:${color}` }) };
+  });
+  const bar = el('div', { class: 'terms-bar', hidden: '' }, barTerms.map(i => parts[i].seg));
+  const row = el('div', { class: 'terms-row' });
+  parts.forEach((p, i) => {
+    if (i > 0 && configText(p.t.op)) row.append(el('span', { class: 'term-op' }, p.t.op));
+    row.append(p.pill);
+  });
+  const node = el('div', { class: 'terms' }, bar, row);
+  const update = env => {
+    const values = parts.map(p => {
+      const v = Number(p.t.run(env));
+      const value = Number.isFinite(v) ? v : 0;
+      p.num.textContent = formatValue(value, p.t.format ?? 'fixed2');
+      p.pill.classList.toggle('term-zero', Math.abs(value) < 0.005);
+      return value;
+    });
+    const positive = barTerms.filter(i => values[i] >= 0.005);
+    const sum = positive.reduce((a, i) => a + values[i], 0);
+    bar.hidden = positive.length < 2 || barTerms.length < 2;
+    for (const i of barTerms) parts[i].seg.style.width = sum > 0 && values[i] >= 0.005 ? values[i] / sum * 100 + '%' : '0px';
+  };
+  return { node, update };
+}
+
 function sectionControl(section, c, syncs, update) {
   const change = value => { section.values.set(c.id, value); update(); };
+  const color = validColor(c.color);
+  const head = (...kids) => el('span', { class: 'ctlHead' }, color ? el('i', { class: 'ctl-dot', style: `background:${color}` }) : null, c.label, ...kids);
+  const tint = node => { if (color) { node.style.setProperty('--ctl-color', color); node.style.accentColor = color; } return node; };
   if (c.type === 'toggle') {
     const input = el('input', { type: 'checkbox', class: 'sw', onchange: () => change(input.checked) });
     syncs.push(() => { input.checked = section.values.get(c.id); });
-    return el('label', { class: 'ctl' }, el('span', { class: 'ctlHead' }, c.label, input));
+    return el('label', { class: 'ctl' }, head(tint(input)));
   }
   if (c.type === 'select') {
     const input = el('select', { onchange: () => change(c.options[input.selectedIndex].value) },
       c.options.map(o => el('option', {}, String(o.label ?? o.value))));
     syncs.push(() => { input.selectedIndex = c.options.findIndex(o => o.value === section.values.get(c.id)); });
-    return el('label', { class: 'ctl' }, c.label, input);
+    return el('label', { class: 'ctl' }, color ? head() : c.label, tint(input));
   }
   // Percent controls hold 0..1 but are typed as 0..100.
   const pct = c.format === 'percent';
@@ -2507,7 +2592,7 @@ function sectionControl(section, c, syncs, update) {
     input.setAttribute('aria-valuetext', formatValue(value, c.format));
     input.style.setProperty('--p', (value - c.min) / (c.max - c.min) * 100 + '%');
   });
-  return el('label', { class: 'ctl' }, el('span', { class: 'ctlHead' }, c.label, num, unit), input);
+  return el('label', { class: 'ctl' }, head(num, unit), tint(input));
 }
 
 function rankingBlock(section, block, card) {
@@ -2517,19 +2602,20 @@ function rankingBlock(section, block, card) {
     const score = el('span', { class: 'rankScore' });
     const badge = el('span', { class: 'rankBadge', hidden: '' }, el('i', { class: 'ph-fill ph-crown' }), el('span'));
     const bar = el('span', { class: 'rankBar' });
+    const termsUi = termsView(item);
     const node = el(typeId ? 'button' : 'div',
       { class: 'rankRow', style: `--c:${sectionColor(item.color, i)}`, ...(typeId ? { type: 'button', title: `Show ${byId.get(typeId).name} on the map`, onclick: () => select(typeId) } : {}) },
       el('span', { class: 'rankTop' }, item.label ?? item.id ?? '', badge, score),
       el('span', { class: 'rankTrack' }, bar),
       item.note ? el('span', { class: 'rankNote' }, item.note) : null,
-      configText(item.formula) ? el('code', { class: 'formula-line' }, item.formula) : null);
+      termsUi?.node, formulaDetails(item));
     // The top-row chips: priority tag, and "no condition" when the row is switched off.
     const tag = configText(item.tag);
     const tagChip = tag ? el('span', { class: 'rankTag' }, tag) : null;
     const noCond = el('span', { class: 'rankNoCond', hidden: '' }, 'Koşul yok');
     node.firstChild.insertBefore(noCond, score);
     if (tagChip) node.firstChild.insertBefore(tagChip, noCond);
-    return { item, node, score, badge, bar, tag, noCond, value: 0, on: true };
+    return { item, node, score, badge, bar, tag, noCond, termsUi, value: 0, on: true };
   });
   const hasTags = !!block.activeTagRun;
   let onlyActive = false, lastEnv = null;
@@ -2556,6 +2642,7 @@ function rankingBlock(section, block, card) {
       row.node.classList.toggle('tagged', row.active && row.on);
       row.node.classList.toggle('dim', !!activeTag && !row.active && row.on);
       row.noCond.hidden = row.on;
+      row.termsUi?.update(env);
       row.node.hidden = onlyActive && !!activeTag && !row.active;
     }
     // Switched-off rows sink to the bottom and never win; the active priority's rows lead.
@@ -2706,13 +2793,14 @@ function breakdownBlock(section, block, card) {
   const cells = block.items.map(item => {
     const value = el('b');
     const source = configText(item.source);
-    return { item, value, node: el('div', { class: 'kpi', ...(source ? { title: 'C#: ' + source } : {}) },
+    const termsUi = termsView(item);
+    return { item, value, termsUi, node: el('div', { class: 'kpi', ...(source ? { title: 'C#: ' + source } : {}) },
       el('small', {}, item.label ?? ''), value,
       source ? el('small', {}, el('span', { class: 'csTag' }, 'C#'), source) : null,
-      configText(item.formula) ? el('code', { class: 'formula-line' }, item.formula) : null) };
+      termsUi?.node, formulaDetails(item)) };
   });
   card.append(el('div', { class: 'kpis' }, cells.map(c => c.node)));
-  return env => { for (const c of cells) c.value.textContent = formatValue(c.item.run(env), c.item.format); };
+  return env => { for (const c of cells) { c.value.textContent = formatValue(c.item.run(env), c.item.format); c.termsUi?.update(env); } };
 }
 
 function calloutBlock(section, block, card) {
