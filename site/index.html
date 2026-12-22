@@ -2657,6 +2657,7 @@ function sectionControl(section, c, syncs, update) {
 }
 
 function rankingBlock(section, block, card) {
+  let lastEnv = null; // read by the prompt buttons as soon as they are built
   const list = el('div', { class: 'rankList' });
   const rows = block.items.map((item, i) => {
     const typeId = [item.typeId, item.linkType, block.linkType].find(id => byId.has(id));
@@ -2688,7 +2689,7 @@ function rankingBlock(section, block, card) {
     return row;
   });
   const hasTags = !!block.activeTagRun;
-  let onlyActive = false, lastEnv = null;
+  let onlyActive = false;
   if (hasTags) {
     const pills = [['Tümü', false], ['Sadece aktif öncelik', true]].map(([label, only]) =>
       el('button', { type: 'button', class: 'mini pill', onclick: () => { onlyActive = only; sync(); render(lastEnv); } }, label));
